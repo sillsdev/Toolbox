@@ -578,7 +578,8 @@ public:
 
 	void BreakBundle( int iChunkLen ) // Break bundle into two at position iLen, move rps to start of new bundle
 	{
-		CField* pfldInsertAfter = rpsEndOfBundle().pfld; // Place to insert tail of broken field, insert new bundle at end of this bundle
+		CField* const pfldOriginalLast = rpsEndOfBundle().pfld;
+		CField* pfldInsertAfter = pfldOriginalLast; // Insertion point for the split-off tail of the bundle.
 		CRecPos rps;
 		for ( rps = rpsFirstInBundle(); ; rps.pfld = rps.pfldNext() ) // For each field in bundle, break it and move tail down to end of bundle // _Temp sounds like making a field, not interating through existing fields
 			{
@@ -589,7 +590,7 @@ public:
 			pfldInsertAfter = pfldNew; // Note that next tail goes after this one
 			rps.pfld->SetContent( rps.pfld->Left( iLen ) ); // Cut tail off this field // 1.4qzfm Upgrade GetBuffr for Unicode build
 			rps.pfld->Trim(); // Trim off spaces at end // 1.4qzfm Upgrade GetBuffr for Unicode build
-			if ( rps.bLastInBundle() ) // If last in bundle, add line break at end of field
+			if ( rps.pfld == pfldOriginalLast ) // At the end of the original bundle, add a line break if needed
 				{
 				if ( !rps.pfld->GetLength() || // Protect against invalid GetChar arg
 						rps.pfld->GetChar( rps.pfld->GetLength() - 1 ) != '\n' )
