@@ -138,7 +138,7 @@ int Process_msg(CCErrorCallback * customErr,
 #ifdef _WINDLL
     int rc;
     char *msg_ptr;
-    char msg_buffer[200];
+    char msg_buffer[CC_TABLE_PATH_SIZE + 200];
 
 
     msg_ptr = (char *) &msg_buffer[0];
@@ -160,7 +160,7 @@ int Process_msg(CCErrorCallback * customErr,
 
     case MSG_S_S:
 #ifdef _WINDLL
-        sprintf(msg_ptr, errortable[nMsgIndex].errmsg,
+        snprintf(msg_ptr, sizeof(msg_buffer), errortable[nMsgIndex].errmsg,
                 ((MSG_STRUCT_S_S *) lParam)->string1,
                 ((MSG_STRUCT_S_S *) lParam)->string2);
         break;
@@ -172,7 +172,7 @@ int Process_msg(CCErrorCallback * customErr,
 
     case MSG_S_C_S:
 #ifdef _WINDLL
-        sprintf(msg_ptr, errortable[nMsgIndex].errmsg,
+        snprintf(msg_ptr, sizeof(msg_buffer), errortable[nMsgIndex].errmsg,
                 ((MSG_STRUCT_S_C_S *) lParam)->string1,
                 ((MSG_STRUCT_S_C_S *) lParam)->char1,
                 ((MSG_STRUCT_S_C_S *) lParam)->string2);
@@ -186,7 +186,7 @@ int Process_msg(CCErrorCallback * customErr,
 
     case MSG_S:
 #ifdef _WINDLL
-        sprintf(msg_ptr, errortable[nMsgIndex].errmsg, (char *) lParam);
+        snprintf(msg_ptr, sizeof(msg_buffer), errortable[nMsgIndex].errmsg, (char *) lParam);
         break;
 #else
         return( fprintf(msgfile, errortable[nMsgIndex].errmsg,
@@ -195,7 +195,7 @@ int Process_msg(CCErrorCallback * customErr,
 
     case MSG_LD:
 #ifdef _WINDLL
-        sprintf(msg_ptr, errortable[nMsgIndex].errmsg,
+        snprintf(msg_ptr, sizeof(msg_buffer), errortable[nMsgIndex].errmsg,
                 (long signed) lParam);
         break;
 #else
@@ -206,7 +206,7 @@ int Process_msg(CCErrorCallback * customErr,
     case MSG_noparms:
     default:            // We should never just default actually!
 #ifdef _WINDLL
-        sprintf(msg_ptr, errortable[nMsgIndex].errmsg);
+        snprintf(msg_ptr, sizeof(msg_buffer), errortable[nMsgIndex].errmsg);
         break;
 #else
         return( fprintf(msgfile, errortable[nMsgIndex].errmsg));
@@ -217,15 +217,16 @@ int Process_msg(CCErrorCallback * customErr,
 
     // actually put out the Windows DLL info/warning messages here
 #ifdef _WINDLL
-    if (errortable[nMsgIndex].msgtype == WARNING_MESSAGE)
     {
-        MessageBeep(MB_ICONINFORMATION);
-        rc= MessageBox(NULL, msg_ptr, "CC - Consistent Changes", MB_ICONINFORMATION | MB_OKCANCEL);
-    }
-    else
-    {
-        MessageBeep(MB_ICONHAND);
-        rc= MessageBox(NULL, msg_ptr, "CC - Consistent Changes", MB_ICONHAND | MB_OKCANCEL);
+        UINT icon = errortable[nMsgIndex].msgtype == WARNING_MESSAGE ? MB_ICONINFORMATION : MB_ICONHAND;
+        MessageBeep(icon);
+#if defined(_WIN32)
+        wchar_t message[sizeof(msg_buffer)];
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, msg_ptr, -1, message, sizeof(msg_buffer)))
+            rc = MessageBoxW(NULL, message, L"CC - Consistent Changes", icon | MB_OKCANCEL);
+        else
+#endif
+            rc = MessageBox(NULL, msg_ptr, "CC - Consistent Changes", icon | MB_OKCANCEL);
     }
 #if !defined(UNIXSHAREDLIB)
     if (rc == IDCANCEL)

@@ -331,13 +331,11 @@ void CLangEnc::CleanUpKeyDefs() // 1.5.0ff Clean up the key defs for case and co
 BOOL CLangEnc::bReadProperties(CNoteList& notlst)
 {
     const Str8& sPath = m_plrxMyProxy->sPath();
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return FALSE; // 1.4vze 
 	m_sLng.bReadFile( sPath ); // 1.5.0fe
 	int iStartKeyDefs = 0; // 1.5.0fe
 	m_sLng.bGetSettingsTagSection( m_sKeyDefs, psz_KeyDefs, iStartKeyDefs, FALSE ); // 1.5.0fe 
 	CleanUpKeyDefs(); // 1.5.0ff 
-    std::ifstream ios(sPath);
+    std::ifstream ios(static_cast<LPCWSTR>(swUTF16(sPath)));
     if ( ios.fail() )
         return FALSE;
 
@@ -510,36 +508,36 @@ void CLangEnc::WriteProperties(Object_ostream& obs) const
     obs.WriteEndMarker(psz_LangEnc);
 }
 
-void CLangEnc::WritePropertiesIfModified( BOOL bForceWrite )
+BOOL CLangEnc::WritePropertiesIfModified(BOOL bForceWrite)
 {
-	CProject* pprj = Shw_papp()->pProject();
-	if ( pprj->bExerciseNoSave() ) // 5.99f Don't save if exercises
-		return;
+    if (Shw_pProject()->bExerciseNoSave() || (!m_bModified && !bForceWrite))
+        return TRUE;
 
-    if ( !m_bModified && !bForceWrite )
-        return;
-        
-    ASSERT( !m_plrxMyProxy->plngsetMyOwner()->bReadFromString() );
-    const Str8& sPath = m_plrxMyProxy->sPath();
-#ifdef lngWritefstream // 1.6.4ab 
-	CString swPath = swUTF16( sPath ); // 1.6.1cb 
-	Str8 sMode = "w"; // Set up mode string  // 1.6.1cb 
-	CString swMode = swUTF16( sMode ); // Convert mode string to CString  // 1.6.1cb 
-	FILE* pf = nullptr;
-	errno_t err = _wfopen_s(&pf, swPath, swMode);	// Open file // 1.6.1cb 
-	if (err != 0 || pf == nullptr) {	// If file open failed, return failure // 1.6.1cb 
-		// handle error
-		return; // 1.6.1cb 
-	}
-    Object_ofstream obs(pf); // 1.6.1cb 
-#else // 1.6.1cb 
-    std::ofstream ios(sPath); // 1.6.1cb 
-    Object_ostream obs(ios); // 1.6.1cb 
-#endif // 1.6.1cb 
-
+    ASSERT(!m_plrxMyProxy->plngsetMyOwner()->bReadFromString());
+    const Str8 path = m_plrxMyProxy->sPath();
+    bool written = false;
+#ifdef lngWritefstream
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, swUTF16(path), L"w") == 0 && file)
+        {
+        Object_ofstream obs(file);
+        WriteProperties(obs);
+        written = obs.Close();
+        }
+#else
+    std::ofstream file(static_cast<LPCWSTR>(swUTF16(path)));
+    Object_ostream obs(file);
     WriteProperties(obs);
-    
+    file.close();
+    written = !file.fail();
+#endif
+    if (!written)
+        {
+        AfxMessageBox(Str8(_("Cannot write file:")) + " " + path);
+        return FALSE;
+        }
     m_bModified = FALSE;
+    return TRUE;
 }
 
 #ifdef prjWritefstream // 1.6.4aa 
@@ -2119,10 +2117,9 @@ Str8 CLangEncProxy::sPath()
         m_sFileName, psz_LangEncExt);
 }
 
-void CLangEncProxy::WritePropertiesIfModified( BOOL bForceWrite )
+BOOL CLangEncProxy::WritePropertiesIfModified(BOOL bForceWrite)
 {
-    if ( m_plng )
-        m_plng->WritePropertiesIfModified( bForceWrite );
+    return !m_plng || m_plng->WritePropertiesIfModified(bForceWrite);
 }
 
 BOOL CLangEncProxy::s_bReadProxy(const char* pszPath, CLangEncSet* plngset,
@@ -2133,7 +2130,7 @@ BOOL CLangEncProxy::s_bReadProxy(const char* pszPath, CLangEncSet* plngset,
     ASSERT( pplrx );
     ASSERT( !*pplrx );  // If it isn't NULL now, there will be a leak.
 
-    std::ifstream ios( pszPath );
+    std::ifstream ios(static_cast<LPCWSTR>(swUTF16(pszPath)));
     if ( ios.fail() )
         return FALSE;
 
@@ -2342,9 +2339,6 @@ void CLangEncSet::ReadAllProxies(CNoteList& notlst)
 			Shw_papp()->SetWriteProtectedSettings( TRUE );
 			UnWriteProtect( pfle->pszPath() ); // 1.2aj Always clear write protect of settings files // 1.4qzhg
 			}
-		Str8 sPath = pfle->pszPath(); // 1.4vze 
-		if ( !bAllASCII( sPath ) ) // 1.4vze 
-			continue; // 1.4vze Don't load language encoding files with non-ANSI in file name
         if ( CLangEncProxy::s_bReadProxy(pfle->pszPath(), this, &plrx) )
             Add(plrx);
         }
@@ -2352,11 +2346,12 @@ void CLangEncSet::ReadAllProxies(CNoteList& notlst)
     m_plngDefault = plngSearch_AddIfNew("Default", notlst);
 }
 
-void CLangEncSet::WriteAllModified( BOOL bForceWrite )
+BOOL CLangEncSet::WriteAllModified(BOOL bForceWrite)
 {
-    CLangEncProxy* plrx = plrxFirst();
-    for ( ; plrx; plrx = plrxNext(plrx) )
-        plrx->WritePropertiesIfModified(bForceWrite);
+    for (auto plrx = plrxFirst(); plrx; plrx = plrxNext(plrx))
+        if (!plrx->WritePropertiesIfModified(bForceWrite))
+            return FALSE;
+    return TRUE;
 }
 
 BOOL CLangEncSet::bReadLangEncRef(Object_istream& obs, const char* pszQualifier,
@@ -2517,7 +2512,11 @@ void CLangEncSet::Delete(CSetEl** ppsel)
 
     Str8 sPathToBeDeleted = sPath(m_sSettingsDirPath,
         sFileName, psz_LangEncExt);
-    int iResult = remove(sPathToBeDeleted);
+    if (_wremove(swUTF16(sPathToBeDeleted)) != 0 && errno != ENOENT)
+        {
+        AfxMessageBox(Str8(_("Cannot delete file:")) + " " + sPathToBeDeleted);
+        return;
+        }
     CSet::Delete(ppsel);
 }
 

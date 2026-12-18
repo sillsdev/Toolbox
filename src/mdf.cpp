@@ -1,6 +1,7 @@
 // mdf.cpp  Multi-Dictionary Formatter
 
 #include "stdafx.h"
+#include "FileSafety.h"
 #include "toolbox.h"
 #include "mdf.h"
 #include "ind.h"  // CIndexSet, CIndex, etc.
@@ -1228,6 +1229,12 @@ BOOL CExportProcessMDF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
     if ( !bExportedFileDlg(sPathDatabase) )  // 1999-01-22 MRP
         return TRUE;
     
+    if (!CanExportTo(swUTF16(sPathDatabase), swUTF16(sExportedFilePath())))
+        {
+        sMessage = Str8(_("Cannot export to this file:")) + " " + sExportedFilePath();
+        return FALSE;
+        }
+
     if ( !bSelectSortFormat(pindCur->pindsetMyOwner(), sPathDatabase, sMessage) )
         return FALSE;
 
@@ -1338,7 +1345,7 @@ BOOL CExportProcessMDF::bSelect(CIndexSet* pindset, const Str8& sPathIn,
         const Str8& sTempPath,
         const Str8& sProjectPath, Str8& sMessage) const
 {
-    std::ofstream ios(sTempPath);  // We check for ofstream failures below
+    std::ofstream ios(static_cast<LPCWSTR>(swUTF16(sTempPath)));  // We check for ofstream failures below
 
     {
     // 1999-03-10 MRP: Customized versions of the change tables.
@@ -1347,7 +1354,7 @@ BOOL CExportProcessMDF::bSelect(CIndexSet* pindset, const Str8& sPathIn,
 
     if ( !bFileExists(sTablePath) )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
 		sMessage = sMessage + _("Cannot find file:") + " " + sTablePath; // 1.5.0fd 
         return FALSE;
         }
@@ -1355,7 +1362,7 @@ BOOL CExportProcessMDF::bSelect(CIndexSet* pindset, const Str8& sPathIn,
     Change_ostream ccs( sTablePath, ios );
     if ( ccs.fail() )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
         return FALSE;
         }
         
@@ -1439,7 +1446,7 @@ BOOL CExportProcessMDF::bSelect(CIndexSet* pindset, const Str8& sPathIn,
     ios.close();  // Flushes any waiting output
     if ( bWriteFailed || ios.fail() )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
 		sMessage = sMessage + _("Failed to write file:") + " " + sTempPath; // 1.5.0fd
         return FALSE;
         }
@@ -1452,7 +1459,7 @@ BOOL CExportProcessMDF::bSortAndFormatRTF(const Str8& sTempPath,
         const Str8& sProjectPath, Str8& sMessage) const
 {
     // Read record(s) into a temporary index set
-    std::ifstream iosInput(sTempPath);
+    std::ifstream iosInput(static_cast<LPCWSTR>(swUTF16(sTempPath)));
     if ( iosInput.fail() )
         {
 		sMessage = sMessage + _("Cannot open file:") + " " + sTempPath; // 1.5.0fd 
@@ -1487,7 +1494,7 @@ BOOL CExportProcessMDF::bSortAndFormatRTF(const Str8& sTempPath,
         
     iosInput.close();
 	if ( !bDebugKaren ) // Allow Ctrl+Alt+Shift+K to keep chained export files // 1.5.9b 
-    if ( remove(sTempPath) != 0 )
+    if ( _wremove(swUTF16(sTempPath)) != 0 )
         {
         return FALSE;
         }
@@ -1606,7 +1613,7 @@ BOOL CExportProcessMDF::bSortAndFormatRTF(const Str8& sTempPath,
         &mrflstSecKeys, 0, FALSE, NULL);
     
     // Write the sorted records and make formatting changes
-    std::ofstream iosOutput(sTempPath);  // We check for ofstream failures below
+    std::ofstream iosOutput(static_cast<LPCWSTR>(swUTF16(sTempPath)));  // We check for ofstream failures below
 
     {
     // 1999-03-10 MRP: Customized versions of the change tables.
@@ -1615,7 +1622,7 @@ BOOL CExportProcessMDF::bSortAndFormatRTF(const Str8& sTempPath,
 
     if ( !bFileExists(sTablePath) )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
 		sMessage = sMessage + _("Cannot find file:") + " " + sTablePath; // 1.5.0fd 
         return FALSE;
         }
@@ -1623,7 +1630,7 @@ BOOL CExportProcessMDF::bSortAndFormatRTF(const Str8& sTempPath,
     Change_ostream ccs( sTablePath, iosOutput );
     if ( ccs.fail() )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
         return FALSE;
         }
         
@@ -1720,7 +1727,7 @@ BOOL CExportProcessMDF::bSortAndFormatRTF(const Str8& sTempPath,
     iosOutput.close();  // Flushes any waiting output
     if ( bWriteFailed || iosOutput.fail() )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
 		sMessage = sMessage + _("Failed to write file:") + " " + sTempPath; // 1.5.0fd
         return FALSE;
         }
@@ -1741,7 +1748,7 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
         const Str8& sProjectPath, Str8& sMessage) const
 {
     // Read record(s) into a temporary index set
-    std::ifstream iosInput(sTempPath);
+    std::ifstream iosInput(static_cast<LPCWSTR>(swUTF16(sTempPath)));
     if ( iosInput.fail() )
         {
 		sMessage = sMessage + _("Cannot open file:") + " " + sTempPath; // 1.5.0fd 
@@ -1777,7 +1784,7 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
     }
         
     iosInput.close();
-    if ( remove(sTempPath) != 0 )
+    if ( _wremove(swUTF16(sTempPath)) != 0 )
         {
         return FALSE;
         }
@@ -1912,7 +1919,7 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
 
     if ( !bFileExists(sTablePath) )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
 		sMessage = sMessage + _("Cannot find file:") + " " + sTablePath; // 1.5.0fd 
         return FALSE;
         }
@@ -1983,7 +1990,7 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
 				    piosOutput->close();  // Flushes any waiting output
 				    if ( bWriteFailed || piosOutput->fail() )
 					    {
-					    int iRemoved = remove(sTempPath);
+					    int iRemoved = _wremove(swUTF16(sTempPath));
 						sMessage = sMessage + _("Cannot write file:") + " " + sTempPath; // 1.5.0fd
 					    return FALSE;
 					    }
@@ -1997,11 +2004,11 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
                 sPathOut = sPath(sDirPath, sPriKey, ".html");
 
                 // 1998-10-16 MRP: Confirm overwriting the first web page???
-			    piosOutput = new ofstream(sTempPath);
+			    piosOutput = new ofstream(static_cast<LPCWSTR>(swUTF16(sTempPath)));
 			    pccsOutput = new Change_ostream(sTablePath, *piosOutput);
 			    if ( pccsOutput->fail() )
 				    {
-				    int iRemoved = remove(sTempPath);
+				    int iRemoved = _wremove(swUTF16(sTempPath));
 				    return FALSE;
 				    }				        
                 // 1998-12-07 MRP: Trim surrounding WS
@@ -2062,7 +2069,7 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
 					piosOutput->close();  // Flushes any waiting output
 					if ( bWriteFailed || piosOutput->fail() )
 					    {
-					    int iRemoved = remove(sTempPath);
+					    int iRemoved = _wremove(swUTF16(sTempPath));
 						sMessage = sMessage + _("Cannot write file:") + " " + sTempPath; // 1.5.0fd
 					    return FALSE;
 					    }
@@ -2103,11 +2110,11 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
                 // 1998-12-02 MRP: html
                 sPathOut = sPath(sDirPath, sConvertedFileName, ".html");
                 // 1998-10-16 MRP: Confirm overwriting the first web page???
-				piosOutput = new ofstream(sTempPath);
+				piosOutput = new ofstream(static_cast<LPCWSTR>(swUTF16(sTempPath)));
 				pccsOutput = new Change_ostream(sTablePath, *piosOutput);
 				if ( pccsOutput->fail() )
 				    {
-				    int iRemoved = remove(sTempPath);
+				    int iRemoved = _wremove(swUTF16(sTempPath));
 				    return FALSE;
 				    }				        
                 // 1998-12-07 MRP: Trim surrounding WS
@@ -2156,7 +2163,7 @@ BOOL CExportProcessMDF::bSortAndFormatHTML(const Str8& sTempPath,
 	    piosOutput->close();  // Flushes any waiting output
 	    if ( bWriteFailed || piosOutput->fail() )
 	        {
-	        int iRemoved = remove(sTempPath);
+	        int iRemoved = _wremove(swUTF16(sTempPath));
 			sMessage = sMessage + _("Cannot write file:") + " " + sTempPath; // 1.5.0fd
 	        return FALSE;
 	        }
@@ -2179,7 +2186,7 @@ BOOL CExportProcessMDF::bFormatHTML(const Str8& sTempPath, CDatabaseType* ptyp,
         {
         if ( !bFileExists(s_sChangePathWebPageLinks) )
             {
-            int iRemoved = remove(sTempPath);
+            int iRemoved = _wremove(swUTF16(sTempPath));
 			sMessage = sMessage + _("Cannot find file:") + " " + s_sChangePathWebPageLinks; // 1.5.0fd 
             return FALSE;
             }
@@ -2187,18 +2194,22 @@ BOOL CExportProcessMDF::bFormatHTML(const Str8& sTempPath, CDatabaseType* ptyp,
         ChangeTable cctWebPageLinks;
         if ( !cctWebPageLinks.bLoadFromFile(s_sChangePathWebPageLinks) )
 			{
-			int iRemoved = remove(sTempPath);
+			int iRemoved = _wremove(swUTF16(sTempPath));
 			return FALSE;
 			}				        
 
-        // 1999-03-02 MRP: Use ASSERT below until I can determine
-        // a repeatable way to trigger the following failure condition.
-        int i = rename(sTempPath, s_sTempPathWebPageLinks);
-        ASSERT( i == 0 );
-        BOOL b = cctWebPageLinks.bMakeChanges(s_sTempPathWebPageLinks, sTempPath);
-        ASSERT( b );
-        i = remove(s_sTempPathWebPageLinks);
-        ASSERT( i == 0 );
+        if (_wrename(swUTF16(sTempPath), swUTF16(s_sTempPathWebPageLinks)) != 0)
+            {
+            sMessage = Str8(_("Cannot rename file:")) + " " + sTempPath;
+            return FALSE;
+            }
+        const bool changed = cctWebPageLinks.bMakeChanges(s_sTempPathWebPageLinks, sTempPath);
+        _wremove(swUTF16(s_sTempPathWebPageLinks));
+        if (!changed)
+            {
+            sMessage = _("CC failed");
+            return FALSE;
+            }
         }
 				
 	return bFormat(sTempPath, ptyp, sOutputPath, sProjectPath, sMessage);
@@ -2209,10 +2220,10 @@ BOOL CExportProcessMDF::bFormat(const Str8& sTempPath, CDatabaseType* ptyp,
         const Str8& sOutputPath,
         const Str8& sProjectPath, Str8& sMessage) const
 {
-    std::ifstream iosIn(sTempPath);
+    std::ifstream iosIn(static_cast<LPCWSTR>(swUTF16(sTempPath)));
     if ( iosIn.fail() )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
 		sMessage = sMessage + _("Cannot open file:") + " " + sTempPath; // 1.5.0fd 
         return FALSE;
         }
@@ -2222,7 +2233,7 @@ BOOL CExportProcessMDF::bFormat(const Str8& sTempPath, CDatabaseType* ptyp,
     Str8 sTablePath = sChangeTablePath(sTableFileName);
     if ( !bFileExists(sTablePath) )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
 		sMessage = sMessage + _("Cannot find file:") + " " + sTablePath; // 1.5.0fd 
         return FALSE;
         }
@@ -2230,7 +2241,7 @@ BOOL CExportProcessMDF::bFormat(const Str8& sTempPath, CDatabaseType* ptyp,
     Change_istream ccsIn( sTablePath, iosIn );
     if ( ccsIn.fail() )
         {
-        int iRemoved = remove(sTempPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
         return FALSE;
         }
 
@@ -2243,7 +2254,7 @@ BOOL CExportProcessMDF::bFormat(const Str8& sTempPath, CDatabaseType* ptyp,
 	        sPathDOT = sPath(sProjectPath, sPathDOT);
 	    if ( !bFileExists(sPathDOT) )
 	        {
-	        int iRemoved = remove(sTempPath);
+	        int iRemoved = _wremove(swUTF16(sTempPath));
 			sMessage = sMessage + _("Cannot find file:") + " " + sPathDOT; // 1.5.0fd 
 	        return FALSE;
 	        }
@@ -2253,7 +2264,7 @@ BOOL CExportProcessMDF::bFormat(const Str8& sTempPath, CDatabaseType* ptyp,
     CMarker* pmkrRecord = ptyp->pmkrRecord();
     SF_istream sfsIn(ccsIn, pmkrset, pmkrRecord, FALSE);
 
-    std::ofstream iosOut(sOutputPath);  // We check for ofstream failures below
+    std::ofstream iosOut(static_cast<LPCWSTR>(swUTF16(sOutputPath)));  // We check for ofstream failures below
 	Field_ostream* pfosOut = NULL;  // 1998-09-21 MRP
 	if ( m_bWebPages )
 #ifdef EXPORT_WEB_PAGES
@@ -2342,8 +2353,8 @@ BOOL CExportProcessMDF::bFormat(const Str8& sTempPath, CDatabaseType* ptyp,
     iosOut.close();  // Flushes any waiting output
     if ( bWriteFailed || iosOut.fail() )
         {
-        int iRemoved = remove(sTempPath);
-        iRemoved = remove(sOutputPath);
+        int iRemoved = _wremove(swUTF16(sTempPath));
+        iRemoved = _wremove(swUTF16(sOutputPath));
 		sMessage = sMessage + _("Failed to write file:") + " " + sOutputPath; // 1.5.0fd
         return FALSE;
         }
@@ -2352,7 +2363,7 @@ BOOL CExportProcessMDF::bFormat(const Str8& sTempPath, CDatabaseType* ptyp,
     // be closed before removing the file, although Win16 doesn't.
     iosIn.close();
 	if ( !bDebugKaren ) // Allow Ctrl+Alt+Shift+K to keep chained export files // 1.5.9b 
-    int iRemoved = remove(sTempPath);
+    int iRemoved = _wremove(swUTF16(sTempPath));
     
     return TRUE;
 }  // CExportProcessMDF::bFormat

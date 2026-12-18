@@ -26,7 +26,14 @@ private:
 	FILE* m_pf; // FILE to which output is written in new approach // 1.6.1bg 
 public:
     Object_ofstream( FILE* pf ) { m_pf = pf; } // Constructor for FILE // 1.6.1bg 
-    ~Object_ofstream() { if( m_pf ) fclose( m_pf ); } // Destructor, close FILE if it exists // 1.6.1bg 
+    ~Object_ofstream() { if (m_pf) fclose(m_pf); }
+    bool Close()
+    {
+        const bool written = !ferror(m_pf);
+        FILE* file = m_pf;
+        m_pf = nullptr;
+        return fclose(file) == 0 && written;
+    }
 
 	void WriteUTF8BOM(); // 1.4qnh Write UTF8 bom Byte Order Mark
     void WriteBeginMarker(const char* pszMarker, const char* pszName = ""); // Write a begin marker with an optional name

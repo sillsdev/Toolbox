@@ -10,6 +10,8 @@
 #include "shwview.h"
 #include "shwdtplt.h"
 #include <fstream>
+#include <filesystem>
+#include "ProjectIni.h"
 #include "tools.h"  // sPath
 #include "font.h"
 #include "find_d.h"
@@ -224,8 +226,6 @@ BOOL CShwApp::InitInstance()
 		if ( sProjectPath[0] == '\"' ) // If path has quotes, remove them
 			sProjectPath = sProjectPath.Mid( 1, sProjectPath.GetLength() - 2 );
         Str8 sDirPath = sGetDirPath( sProjectPath ); // see if whole path was specified
-		if ( !bAllASCIIComplain( sDirPath ) ) // 1.4vze 
-			return FALSE; // 1.4vze 
         if ( sDirPath.IsEmpty() )
             {
             Str8 sMsg = _("You must specify the full pathname of the project file:"); // 1.5.0fg 
@@ -357,23 +357,6 @@ int CShwApp::ExitInstance()
 }
 
 
-static Str8 s_sChangeDirPath(Str8 sDirPath)
-{
-	// Change every single backslash to double for _chdir
-#ifdef OLDWAY
-	int iSlash = 0;
-	while ( TRUE )
-		{
-		iSlash = sDirPath.Find( '\\', iSlash + 2 );
-		if ( iSlash == -1 )
-			break;
-		sDirPath.Insert( iSlash, '\\' );
-		}
-#endif
-	sDirPath.Replace( "\\", "\\\\" ); // 1.4hef Use Replace to change single backslash to double
-    return sDirPath;
-}
-
 void CShwApp::OnFileNew() // Set default folder
 {
     CWinApp::OnFileNew();
@@ -381,6 +364,12 @@ void CShwApp::OnFileNew() // Set default folder
 
 void CShwApp::OnFileOpen() // Set default folder
 {
+    if (!bProjectOpen())
+        {
+        OpenProject();
+        return;
+        }
+
 	Str8 sPath; // 1.4hed Use CStrg to pass in to MFC function
 	CString swPath;
     CShwView* pView = Shw_papp()->pviewActive();
@@ -418,8 +407,6 @@ void CShwApp::OpenFilePath( const Str8& sPath )
         return;
         }
 
-    if ( !bAllASCIIComplain( sPath ) )
-        return;
     if ( swUTF16( sPath ).CompareNoCase( swUTF16( pProject()->pszPath() ) ) == 0 )
         return;
     if ( pProject()->iLockProject() >= 2 )
@@ -462,7 +449,7 @@ void CShwApp::WriteToIni_ProjectPath(const char* pszProjectPath, const char* psz
     WritePrivateProfileString(
         swUTF16(psz_ShSection),
         swUTF16(pszKey),
-        swUTF16(pszProjectPath),
+        swUTF16(ProjectIni::EncodePath(pszProjectPath)),
         swUTF16(s_sIniPath)
     );
 }
@@ -497,9 +484,7 @@ BOOL CShwApp::SaveAllModified()
 
 	if ( Shw_pProject()->bExerciseNoSave() ) // 1.4rac On exercise, don't save name of project last closed
 		return TRUE;
-	(void) Shw_app().bSaveAllFiles( true, !Shw_pProject()->bAutoSave() ); // 1.4qzhk Fix U problem of writing emtpy output file
-
-    if ( CWinApp::SaveAllModified() )
+    if (bSaveAllFiles(TRUE, !Shw_pProject()->bAutoSave()) && CWinApp::SaveAllModified())
         {
         // This is the last chance to save the properties of all the
         // open databases and windows before the framework closes them.
@@ -567,7 +552,7 @@ Str8 CShwApp::sGetLastProjectFromIni()
         // 1.0ce If using Shoebox last project, clear it so Shoebox won't accidentally open Toolbox project
         WriteToIni_ProjectPath("", psz_ShoeboxProjectLastClosed);
 		}
-	return sProjectLastClosed;
+	return ProjectIni::DecodePath(sProjectLastClosed);
 }
 
 BOOL CShwApp::OnIdle( LONG lCount )
@@ -905,17 +890,18 @@ void CShwApp::Update(CUpdate& up)
 
 CShwDoc* CShwApp::pdoc(const char* pszDatabasePath)
 {
-     char pszFullDatabasePath[_MAX_PATH];
-     _fullpath(pszFullDatabasePath, pszDatabasePath,
-        sizeof(pszFullDatabasePath));
-    
+    std::error_code error;
+    const auto database = std::filesystem::absolute(
+        static_cast<LPCWSTR>(swUTF16(pszDatabasePath)), error);
+    if (error)
+        return NULL;
+
     CDocList doclst; // list of currently open docs
     for ( CShwDoc* pdoc = doclst.pdocFirst(); pdoc; pdoc = doclst.pdocNext() )
         {
-        char pszFullDocumentPath[_MAX_PATH];
-        _fullpath(pszFullDocumentPath,  sUTF8( pdoc->GetPathName() ), sizeof(pszFullDocumentPath)); // 1.4qyn
-        // NOTE: To be safe, we match the full paths
-        if ( !_stricmp(pszFullDocumentPath, pszFullDatabasePath) )
+        const auto document = std::filesystem::absolute(
+            static_cast<LPCWSTR>(pdoc->GetPathName()), error);
+        if (!error && CompareStringOrdinal(document.c_str(), -1, database.c_str(), -1, TRUE) == CSTR_EQUAL)
             return pdoc;
         }
         
@@ -927,7 +913,7 @@ CShwDoc* CShwApp::pdocOpen(const char* pszDatabasePath) // Same as pdoc, but tri
     CShwDoc* pdoc = CShwApp::pdoc( pszDatabasePath );
     if ( !pdoc )
         {
-        if ( bFileExists( sUTF8( pszDatabasePath ) ) )
+        if ( bFileExists( pszDatabasePath ) )
             {
             CShwView* pviewPrev = Shw_papp()->pviewActive(); // Remember previous active view
 			Str8 sDatabasePath = pszDatabasePath; // 1.4qxe
@@ -999,8 +985,11 @@ BOOL CShwApp::bSaveAllFiles( BOOL bWriteProtect, bool bAsk ) // 1.2gz Unwrite pr
 				}
 			if ( iReply == IDCANCEL ) // 1.4qzhk If cancel, don't close
 				return FALSE;
-			else if ( iReply == IDYES ) // 1.4qzhk If save, save now so framework won't need to
-					pdoc->OnSaveDocument( sUTF8( pdoc->GetPathName() ) ); // 1.4qxd Upgrade OnSaveDocument for Unicode build
+            else if (iReply == IDYES)
+                {
+                if (!pdoc->OnSaveDocument(sUTF8(pdoc->GetPathName())))
+                    return FALSE;
+                }
 			else // 1.4qzhk If don't save, clear modified flag so framework won't save
 				pdoc->SetModifiedFlag( FALSE ); // 1.4qzhk
 			}
@@ -1054,7 +1043,8 @@ void CShwApp::OnUpdateFileNew(CCmdUI* pCmdUI)
 
 void CShwApp::OnUpdateFileOpen(CCmdUI* pCmdUI)
 {
-    pCmdUI->Enable( bProjectOpen() );
+    // With no project loaded, File > Open selects a project.
+    pCmdUI->Enable(TRUE);
 }
 
 void CShwApp::OnUpdateFileLanguageEncodings(CCmdUI* pCmdUI)
@@ -1157,8 +1147,8 @@ void CShwApp::NewProject()
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgNew(FALSE, swUTF16( "prj"), NULL, lFlags, swUTF16( sFilter ), m_pMainWnd); // 1.4qrd // 1.5.8h 
-		sPath = s_sChangeDirPath(sPath);  // 1998-08-04 MRP
-		dlgNew.m_ofn.lpstrInitialDir =  swUTF16( sPath ); // 1.4qra
+        const CString initialDir = swUTF16(sPath);
+        dlgNew.m_ofn.lpstrInitialDir = initialDir;
 		dlgNew.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
 		if ( iDlgDoModalSetReg( &dlgNew ) != IDOK )
 			return;
@@ -1167,8 +1157,6 @@ void CShwApp::NewProject()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sPath) ) // 1.5.8h 
 			return; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return; // 1.4vze 
     if ( bProjectOpen() && !bCloseProject() ) // try to close currently open project
         return;
 
@@ -1187,8 +1175,8 @@ void CShwApp::OpenProject()
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgOpen(TRUE, swUTF16( "prj" ), NULL, lFlags, swUTF16( sFilter ), m_pMainWnd); // 1.4qrd // 1.5.8h 
-		sPath = s_sChangeDirPath(sPath);  // 1998-08-04 MRP
-		dlgOpen.m_ofn.lpstrInitialDir =  swUTF16( sPath ); // 1.4qra
+        const CString initialDir = swUTF16(sPath);
+        dlgOpen.m_ofn.lpstrInitialDir = initialDir;
 		dlgOpen.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
 		if ( iDlgDoModalSetReg( &dlgOpen ) != IDOK )
 			return;
@@ -1197,8 +1185,6 @@ void CShwApp::OpenProject()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sPath) ) // 1.5.8h 
 			return; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return; // 1.4vze 
     if ( !CProject::s_bIsProjectFile( sPath ) )
         {
         AfxMessageBox( _("This is not a valid project file.") );
@@ -1268,10 +1254,7 @@ BOOL CShwApp::bOpenProject( const char* pszProjectPath, BOOL bOpening,
 		}
     
 	Str8 sPath = sGetDirPath(pszProjectPath);
-    sPath = s_sChangeDirPath(sPath);  // 1998-08-04 MRP
-    int i = _chdir( sPath ); // Set current working directory 5-6-98
-            // setting the CWD is not required for anything in SH, but will
-            // probably be nice for Mac users who don't have DefaultSettingFolder preferences
+    _wchdir(swUTF16(sPath));
 
 	SetWriteProtectedSettings( FALSE ); // 1.2am Clear write protected settings after file open sequence is complete
 
@@ -1358,7 +1341,8 @@ void CShwApp::OnProjectSaveas()
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgSaveas(FALSE, swUTF16( "prj" ), swUTF16( sGetFileName( pProject()->pszPath() ) ), lFlags, swUTF16( sFileFilter ) ); // 1.4qrd // 1.5.8h 
-		dlgSaveas.m_ofn.lpstrInitialDir =  swUTF16( pProject()->sSettingsDirPath() ); // 1.4qra
+        const CString initialDir = swUTF16(pProject()->sSettingsDirPath());
+        dlgSaveas.m_ofn.lpstrInitialDir = initialDir;
 		dlgSaveas.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
 		if ( iDlgDoModalSetReg( &dlgSaveas ) != IDOK )
 			return;
@@ -1367,15 +1351,19 @@ void CShwApp::OnProjectSaveas()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sPath) ) // 1.5.8h 
 			return; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return; // 1.4vze 
     Str8 sNewPath =  sPath; // 1.4qxs // 1.5.8h 
     BOOL bSameDir = !_stricmp( sGetDirPath(sNewPath), sGetDirPath(pProject()->pszPath()) );
     if (!pProject()->bSaveSettings()) // save current project first
         return;
-	UnWriteProtect( pProject()->pszPath() ); // 1.2ah Turn off write protect of old project to say no longer in use // 1.4qzhg
-    pProject()->SetPath( sNewPath );
-    pProject()->SaveSettings( !bSameDir ); // force settings files to be written if saving to different directory
+    const Str8 oldPath = pProject()->pszPath();
+    UnWriteProtect(oldPath);
+    pProject()->SetPath(sNewPath);
+    if (!pProject()->bSaveSettings(!bSameDir))
+        {
+        pProject()->SetPath(oldPath);
+        if (!pProject()->bExerciseNoSave())
+            WriteProtect(oldPath);
+        }
 }
 
 void CShwApp::OnUpdateProjectSaveas(CCmdUI* pCmdUI)

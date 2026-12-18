@@ -737,10 +737,10 @@ program. */
     int before;
     int after;
 #if !defined(_WINDOWS) && !defined(UNIXSHAREDLIB)
+    char *errPtr;
     char *optptr;					/* pointer to option strings */
 #endif
     int check_prec;		// 7.4.30 BJY
-    char *errPtr;
 
     /* Allocate space for compiled CC table (freeing the old one first
     if necessary) */
@@ -791,29 +791,25 @@ program. */
     }
     else
     {
-        strcpy( filenm, tblarg );           /* copy name from command line */
-        namelen = strlen( filenm );
-
-        if ((tablefile= wfopen(filenm,BINREAD)) == NULL)
+        /* tblarg is already length-checked by CCLoadTableCore. The
+           keyboard input buffer (filenm) holds only 80 characters. */
+        tablefile = wfopen(tblarg, BINREAD);
+        if (!tablefile)
         {
-            if ( (strchr(filenm, '.') == NULL)
-                    || (strrchr( filenm, '.') == (strchr(filenm, DIRSEP) - 1)) )
+            const char *name = strrchr(tblarg, DIRSEP);
+            if (!strchr(name ? name + 1 : tblarg, '.'))
             {
-                strcat( filenm, ".CCT" );	/* Try an extension of .CCT */
-                tablefile= wfopen(filenm,BINREAD);
+                char withExtension[CC_TABLE_PATH_SIZE + 4];
+                strcpy(withExtension, tblarg);
+                strcat(withExtension, ".CCT");
+                tablefile = wfopen(withExtension, BINREAD);
             }
-
-            if (tablefile == NULL)
+            if (!tablefile)
             {
-#if !defined(UNIX)
-                upcase_str( filenm );		/* force output arg to upper case */
-#endif
-                errPtr = &filenm[0];
-                Process_msg(errorFunction, 55, 0, (long unsigned) errPtr);
-                errors = TRUE;                                      //7.4.15
+                Process_msg(errorFunction, 55, 0, (long unsigned) tblarg);
+                errors = TRUE;
                 return;
             }
-
         }
     }
     notable = FALSE;
@@ -1005,7 +1001,8 @@ program. */
 #if defined(_WINDOWS) || defined(UNIXSHAREDLIB)
     if (tablefile)
     {
-        wfclose(tablefile);						/* recover file BUFFER */
+        if (wfclose(tablefile) != 0)
+            errors = TRUE;
         tablefile= NULL;
     }
 #else

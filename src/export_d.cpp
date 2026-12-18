@@ -785,12 +785,6 @@ void CExportProcessSFDlg::OnOK()
 //    GetDlgItemText( IDC_Export_edtCCT, (char*)buffer, DLGBUFMAX );
 	GetDlgItemText( IDC_Export_edtCCT, sDlgItem ); // 1.4qpw
 	m_sPathCCT = sUTF8( sDlgItem ); // 1.4qpw
-	if ( m_sPathCCT.GetLength() > 126 ) // 1.5.4e Check for CCT path too long
-        {
-        MessageBeep(0); // 1.5.4e 
-        AfxMessageBox("Path to Consistent Changes Table too long, maximum 126 characters"); // 1.5.4e 
-        return; // 1.5.4e 
-        }
 //    GetDlgItemText( IDC_Export_edtOutputFile, (char*)buffer, DLGBUFMAX );
 	GetDlgItemText( IDC_Export_edtOutputFile, sDlgItem ); // 1.4qpw
 	m_sPathSF = sUTF8( sDlgItem ); // 1.4qpw

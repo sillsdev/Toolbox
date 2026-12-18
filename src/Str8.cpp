@@ -8,6 +8,7 @@
 #include <string.h>
 #include "Str8.h"
 #include <cassert>
+#include <filesystem>
 
 #undef GetChar
 
@@ -351,17 +352,14 @@ BOOL Str8::bNextWord( Str8& sWord, int& iPos ) // Find next space delimited word
 
 BOOL Str8::bReadFile( Str8 sFileName ) // 1.4yta Add function to read file into Str8
 	{
-	char* pszStr8Buffer = (char*)malloc( STR8BUFMAX );
-	FILE* pfil = nullptr;
-	errno_t err = fopen_s(&pfil, sFileName, "r");
-	if (err != 0 || pfil == nullptr) {
-		// handle error
-		return FALSE;
-	}
+    const auto path = std::filesystem::u8path(static_cast<const char*>(sFileName));
+    FILE* pfil = nullptr;
+    if (_wfopen_s(&pfil, path.c_str(), L"r") != 0)
+        return FALSE;
+    char pszStr8Buffer[STR8BUFMAX];
 	while ( fgets( pszStr8Buffer, STR8BUFMAX, pfil ) )
 		Append( pszStr8Buffer );
 	fclose( pfil );
-	free( pszStr8Buffer );
 	return TRUE;
 	}
 

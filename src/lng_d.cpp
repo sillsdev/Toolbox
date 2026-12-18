@@ -480,23 +480,20 @@ void CLangEncOptionsPage::OnBrowseKeymanFile()
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgKeymanFile(TRUE, swUTF16( "kmx" ), swUTF16( sGetFileName( m_sKeymanFile ) ), lFlags, swUTF16( sFilter ) ); // 1.4qrd // 1.5.8h 
-		Str8 sInitialDir = sGetDirPath(m_sKeymanFile);
-		dlgKeymanFile.m_ofn.lpstrInitialDir =  swUTF16( sInitialDir ); // 1.4qra
+		const CString initialDir = swUTF16(sGetDirPath(m_sKeymanFile));
+		dlgKeymanFile.m_ofn.lpstrInitialDir = initialDir;
 		dlgKeymanFile.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
-		if ( iDlgDoModalSetReg( &dlgKeymanFile ) == IDOK )
-			{
-			sPath = sUTF8( dlgKeymanFile.GetPathName() ); // 1.4qra
-			if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-				return; // 1.4vze 
-			m_sKeymanFile =  sUTF8( dlgKeymanFile.GetPathName() ); // 1.4qra
-			m_lblKeymanFile.SetWindowText(  swUTF16( sGetFileName(m_sKeymanFile) ) ); // Set display to file name // 1.4qpy
-			m_plng->SetKeyboard(NULL);
-			m_cboKeyboard.UpdateElements(m_plng->pkbd());
-			}
-		}
-	else // 1.5.8h 
-		if ( !bCrashFixBrowseForFileName(sPath, m_sKeymanFile) ) // 1.5.8h 
-			return; // 1.5.8h 	
+        if (iDlgDoModalSetReg(&dlgKeymanFile) != IDOK)
+            return;
+        sPath = sUTF8(dlgKeymanFile.GetPathName());
+        }
+    else if (!bCrashFixBrowseForFileName(sPath, m_sKeymanFile))
+        return;
+
+    m_sKeymanFile = sPath;
+    m_lblKeymanFile.SetWindowText(swUTF16(sGetFileName(m_sKeymanFile)));
+    m_plng->SetKeyboard(NULL);
+    m_cboKeyboard.UpdateElements(m_plng->pkbd());
 }
 
 void CLangEncOptionsPage::OnFont()

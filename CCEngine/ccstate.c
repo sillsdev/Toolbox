@@ -387,7 +387,7 @@ HANDLE SaveState(HANDLE hInHandle)    /* save state of global variables */
     SaveVariable(sym_table[1]);
     SaveVariable(sym_table[2]);
     SaveVariable(sym_table[3]);
-    SaveArray(cctpath, PATH_LEN + 1);
+    SaveArray(cctpath, sizeof(cctpath));
     SaveVariable(tblarg);
     SaveVariable(tablefile);
     SaveVariable(bEndofInputData);
@@ -651,7 +651,7 @@ void RestoreState(HANDLE hGlobin)    /* restore our global variables  */
     RestoreVariable(sym_table[2]);
     RestoreVariable(sym_table[3]);
 
-    RestoreArray(cctpath,  PATH_LEN + 1);
+    RestoreArray(cctpath, sizeof(cctpath));
     tblarg = &cctpath[0];
     RestoreVariable(tablefile);
     RestoreVariable(bEndofInputData);
@@ -3018,17 +3018,24 @@ DLLExport int EXPDECL CCProcessFile (HANDLE hProFileHandle,
         else
         {
             // write data passed back from the CC DLL to user output file
-            n = 0;
-            while ( n < nOutBufferLen )
+            for (n = 0; n < nOutBufferLen; ++n)
             {
-                n++;
-                wfputc(*lpOutBuffer++, fUserOutFile);
+                if (wfputc((unsigned char)lpOutBuffer[n], fUserOutFile) == EOF)
+                {
+                    errors = TRUE;
+                    break;
+                }
             }
         }
+        if (errors)
+            break;
     }
 
-    wfclose(fUserInFile);           // close the user input file
-    wfclose(fUserOutFile);          // close the user output file
+    if (wfclose(fUserInFile) != 0)
+        errors = TRUE;
+    if (wfclose(fUserOutFile) != 0)
+        errors = TRUE;
+    fUserInFile = fUserOutFile = NULL;
 
     SaveState(hProFileHandle);
 

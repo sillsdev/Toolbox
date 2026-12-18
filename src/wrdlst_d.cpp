@@ -8,6 +8,7 @@
 
 
 #include "stdafx.h"
+#include "FileSafety.h"
 #include "toolbox.h"
 #include "wrdlst_d.h"
 
@@ -340,7 +341,7 @@ void CWordListDlg::DoWordList()
     Str8 sOutput;
     sOutput.Format( psz_fmtWordLstHdr, (const char*) ptypWL->sName() );
 	FILE* pfil = nullptr;
-	errno_t err = fopen_s(&pfil, sOutputPath, "w");	// 1.4tb Open word list file to write a new one
+	errno_t err = _wfopen_s(&pfil, swUTF16(sOutputPath), L"w");	// 1.4tb Open word list file to write a new one
 	if (err != 0 || pfil == nullptr) // 1.4ywf Fix U bug of crash if word list path does not exist
 	{
 		AfxMessageBox( _("Error: Output path does not exist.") ); // 1.4ywf 
@@ -362,7 +363,11 @@ void CWordListDlg::DoWordList()
 		sOutput += "\n\\r " + pwrd->sRefs;
 	    fputs( sOutput, pfil );
 		}
-    fclose( pfil );
+    if (!CloseOutput(pfil))
+        {
+        AfxMessageBox(Str8(_("Cannot write file:")) + " " + sOutputPath);
+        return;
+        }
     // On success, open the SF word list file in browse view.  
     CFileStatus filestat;
     VERIFY(CFile::GetStatus( swUTF16( sOutputPath ), filestat)); // 1.4qvx
@@ -383,8 +388,6 @@ void CWordListDlg::DoWordList()
     else 
         { // It's not open, so open it using some predefined properties that will open it in browse mode.
         CNoteList notlst;
-        char* pszBuffer = new char[strlen(psz_WordLstWndSettings) + strlen(sOutputPath) + 
-				strlen(psz_WordLstWndCountFld) + strlen(psz_WordLstWndRefFld)];
         int z;
         CShwView *pshv;
         Shw_app().SetZ();
@@ -393,14 +396,12 @@ void CWordListDlg::DoWordList()
             z = pshv->z() + 1;
         else
             z = 0;
-        wsprintfA(pszBuffer, psz_WordLstWndSettings, (LPCSTR) sOutputPath, z,
-				(m_bCount ? psz_WordLstWndCountFld : ""), (m_bRefs ? psz_WordLstWndRefFld : "") );
-        ASSERT(strlen(pszBuffer) < strlen(psz_WordLstWndSettings) + strlen(sOutputPath) + 
-				strlen(psz_WordLstWndCountFld) + strlen(psz_WordLstWndRefFld)  );
-        std::istringstream iosIn(pszBuffer);
+        Str8 settings;
+        settings.Format(psz_WordLstWndSettings, (LPCSTR)sOutputPath, z,
+            m_bCount ? psz_WordLstWndCountFld : "", m_bRefs ? psz_WordLstWndRefFld : "");
+        std::istringstream iosIn((LPCSTR)settings);
         Object_istream obsIn(iosIn, notlst);
         CShwDoc::s_bReadProperties(obsIn);
-        delete pszBuffer;
         }
 	Shw_app().bSaveAllFiles(); // 1.4tej Save wordlist after it is loaded and sorted
 }
@@ -474,8 +475,6 @@ void CWordListDlg::OnBrowse()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, m_sOutput) ) // 1.5.8h 
 			return; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return; // 1.4vze 
     m_sOutput = sPath; // 1.5.8h 
     SimplifyOutputFileName();
 	SetDlgItemText( IDC_WORDLST_OUTPUT, swUTF16( m_sOutput ) ); // 1.4kt Fix bug of not updating file name in wordlist dialog // 1.4qpv
@@ -892,7 +891,7 @@ void CConcordanceDlg::DoConcordance(const Str8& sCurrentWord)
     Str8 sOutput;
 	sOutput.Format (psz_fmtConcHdr, (const char*) ptypConc->sName() ); // 1.4tgb Write db type header
 	FILE* pfil = nullptr;
-	errno_t err = fopen_s(&pfil, sOutputPath, "w");	// 1.4tgb Open concordance file to write a new one
+	errno_t err = _wfopen_s(&pfil, swUTF16(sOutputPath), L"w");	// 1.4tgb Open concordance file to write a new one
 	if (err != 0 || pfil == nullptr) // 1.4ywf Fix U bug of crash if concordance path does not exist
 	{
 		AfxMessageBox( _("Error: Output path does not exist.") ); // 1.4ywf 
@@ -939,7 +938,11 @@ void CConcordanceDlg::DoConcordance(const Str8& sCurrentWord)
 		sOutput += "\n\\concaft " + sAfter;
 	    fputs( sOutput, pfil );
 		}
-    fclose( pfil );
+    if (!CloseOutput(pfil))
+        {
+        AfxMessageBox(Str8(_("Cannot write file:")) + " " + sOutputPath);
+        return;
+        }
 
             // On success, open the SF file in browse view.
             //  (first, see if it's already open)
@@ -975,25 +978,13 @@ void CConcordanceDlg::DoConcordance(const Str8& sCurrentWord)
                     z = 0;
               
                 //09-05-1997 Make a difference between languages (Becouse of justification)
-                char* pszBuffer;
-                if (m_pcor->plng()->bRightToLeft())
-                    {
-                    pszBuffer = new char[strlen(psz_LookupWndSettingsRightToLeftScript) +
-                                         strlen(sOutputPath)];
-                    wsprintfA(pszBuffer, psz_LookupWndSettingsRightToLeftScript,  // 1.4qwe
-                             (LPCSTR) sOutputPath, z);
-                    }
-                else
-                    {
-                    pszBuffer = new char[strlen(psz_LookupWndSettingsLeftToRightScript) +
-                                         strlen(sOutputPath)];
-                    wsprintfA(pszBuffer, psz_LookupWndSettingsLeftToRightScript, // 1.4qwe Upgrade wsprintf for Unicode build
-                             (LPCSTR) sOutputPath, z);
-                    }
-                std::istringstream iosIn(pszBuffer);
+                Str8 settings;
+                settings.Format(m_pcor->plng()->bRightToLeft()
+                    ? psz_LookupWndSettingsRightToLeftScript : psz_LookupWndSettingsLeftToRightScript,
+                    (LPCSTR)sOutputPath, z);
+                std::istringstream iosIn((LPCSTR)settings);
                 Object_istream obsIn(iosIn, notlst);
                 CShwDoc::s_bReadProperties(obsIn);
-                delete pszBuffer;
                 } // else - if pdoc
 	Shw_app().bSaveAllFiles(); // 1.4tgf Save wordlist after it is loaded and sorted
 }
@@ -1026,8 +1017,6 @@ void CConcordanceDlg::OnBrowse()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, m_sOutput) ) // 1.5.8h 
 			return; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return; // 1.4vze 
     m_sOutput = sPath; // 1.5.8h 
     SimplifyOutputFileName();
     SetDlgItemText( IDC_WORDLST_OUTPUT, swUTF16( m_sOutput ) ); // 1.4kt Fix bug of not updating file name in wordlist dialog // 1.4qpv

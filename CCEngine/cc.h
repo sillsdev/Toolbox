@@ -237,6 +237,8 @@ unreferenced function arguments */
 /*   to be shown in debug displays */
 
 #define NUMBER_FILES 300
+/* A Windows path may need three UTF-8 bytes per UTF-16 code unit. */
+#define CC_TABLE_PATH_SIZE (3 * 260 + 1)
 #define PATH_LEN 250             /* allows for a path and file name */
 
 #if defined(WIN32) || defined(UNIX)
@@ -638,7 +640,7 @@ GLOBAL long lDLLUserErrorCBData;   // user data passed to error callback
 GLOBAL WFILE *fUserInFile;       // file for input file name passed in to DLL
 GLOBAL WFILE *fUserOutFile;      // file for output file name passed in to DLL
 GLOBAL HANDLE hCCParent;        // handle for calling program
-GLOBAL char cctpath[PATH_LEN+1];   // cct file path (includes null at end)
+GLOBAL char cctpath[CC_TABLE_PATH_SIZE];   // cct file path (includes null at end)
 #endif
 
 // following are structures used to pass message arguments.  These
@@ -820,7 +822,7 @@ typedef struct cc_global_vars
     long lDLLUserOutputCBData;  // user data passed to output callback function
     long lDLLUserErrorCBData;   // user data passed to error callback function
     HANDLE hCCParent;           // handle for calling program
-    char cctpath[PATH_LEN+1];   // cct file path (includes null at end)
+    char cctpath[CC_TABLE_PATH_SIZE];   // cct file path (includes null at end)
     WORD wDS;
 #endif
 

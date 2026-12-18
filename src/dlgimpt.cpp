@@ -182,20 +182,18 @@ BOOL CImportDlg::bGetCCTable( BOOL bOnlyIfNecessary )
 		Str8 sCCTFilter = _("Change Table"); // 1.5.0fz 
 		sCCTFilter += " (*.cct)|*.cct||"; // 1.5.0fz 
 		CFileDialog dlgCCTable(TRUE,  swUTF16( "cct" ), swUTF16( sGetFileName(m_sCCTable) ), lFlags, swUTF16( sCCTFilter ) ); // 1.4qrd // 1.5.8h 
-		Str8 sInitialDir = sGetDirPath(m_sCCTable);
-		dlgCCTable.m_ofn.lpstrInitialDir =  swUTF16( sInitialDir ); // 1.4qra
+		const CString initialDir = swUTF16(sGetDirPath(m_sCCTable));
+		dlgCCTable.m_ofn.lpstrInitialDir = initialDir;
 		dlgCCTable.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
 		dlgCCTable.SetHelpID(IDD_SELECT_CCTABLE);
 		if ( iDlgDoModalSetReg( &dlgCCTable ) != IDOK )
 			return FALSE;
 		sPath =  sUTF8( dlgCCTable.GetPathName() ); // 1.4qxf
-		m_sCCTable =  sUTF8( dlgCCTable.GetPathName() ); // 1.4qra
 		}
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, m_sCCTable) ) // 1.5.8h 
 			return FALSE; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return FALSE; // 1.4vze 
+	m_sCCTable = sPath;
 
 	m_lblCCTable.SetWindowText(  swUTF16( sGetFileName(m_sCCTable) ) ); // 1.4qpy
 	return TRUE;

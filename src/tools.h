@@ -56,8 +56,6 @@ void Path1632DLL(Str8& sPathDLL);
     // Devnagari Language Encoding DEVNAG16.DLL and DEVNAG32.DLL.
 
 Str8 sOnlyAlphanumeric( Str8 s ); // 1.4vzc Make a string only alphanumeric
-BOOL bAllASCII( Str8 s ); // 1.4vzc Check string for all ASCII chars
-BOOL bAllASCIIComplain( Str8 sPath ); // 1.4vze Check string for all ASCII chars, complain and return false if not all
 
 Str8 sUniqueFileName(const char* pszDirPath, const char* pszName,
         const char* pszExt, BOOL bIncludeExt=FALSE, BOOL bLongFN = TRUE, // 1.4qc Allow long file names for typ and lng files (change default to TRUE)

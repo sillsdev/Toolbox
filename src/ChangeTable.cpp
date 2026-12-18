@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "ccdll.h"
 #include <fstream>
+#include <filesystem>
 #include <mutex>
 #include <utility>
 
@@ -181,10 +182,10 @@ bool ChangeTable::bMakeChanges(const char* pszInPath, const char* pszOutPath)
     // Raw bytes both ways. (CCProcessFile opens the files in text mode unless
     // the table asks for binary, which would translate CRLF and stop at
     // Ctrl-Z, and so behave differently from the buffer and stream paths.)
-    std::ifstream ifs(pszInPath, std::ios::binary);
+    std::ifstream ifs(std::filesystem::u8path(pszInPath), std::ios::binary);
     if (!ifs)
         return false;
-    std::ofstream ofs(pszOutPath, std::ios::binary | std::ios::trunc);
+    std::ofstream ofs(std::filesystem::u8path(pszOutPath), std::ios::binary | std::ios::trunc);
     if (!ofs)
         return false;
 

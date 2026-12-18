@@ -202,7 +202,7 @@ void CCorpus::PrepareWordIndexFile()
 		{
 		if ( !bEquivFilePath(sGetDirPath(m_sWordIndexPath), sCorpusFolder()) )
 			{	// if old index is not in current corpus folder
-            remove(m_sWordIndexPath);	// delete old index file
+            _wremove(swUTF16(m_sWordIndexPath));	// delete old index file
 			m_sWordIndexPath.Empty();
 			}
 		}
@@ -278,7 +278,7 @@ BOOL CCorpus::bOpenNextFile() // 1.4td
         if (!sFileName.IsEmpty())  // 1.4tb If line not empty, it is a file name
             {
 				m_pfilCorpusCurFile = nullptr;
-				errno_t err = fopen_s(&m_pfilCorpusCurFile, sFileName, "r"); // 1.4tb Open file
+				errno_t err = _wfopen_s(&m_pfilCorpusCurFile, swUTF16(sFileName), L"r"); // 1.4tb Open file
 				if (err != 0 || m_pfilCorpusCurFile == nullptr) {
 					// handle error
 				}
@@ -636,7 +636,7 @@ void CCorpusSet::Delete(CSetEl** ppsel)
         {
         Str8 sFullFile = ((CCorpus*) *ppsel)->sWordIndexFullPath();
         if (!sFullFile.IsEmpty())
-            remove(sFullFile);
+            _wremove(swUTF16(sFullFile));
         }
     CSet::Delete(ppsel);
 }

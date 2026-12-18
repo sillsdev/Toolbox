@@ -115,7 +115,7 @@ BOOL CShwDoc::s_bReadProperties(Object_istream& obs)
     UpdateAppPath(sPath);
 
     // 1995-11-10; 1996-07-24 MRP
-    if ( !bFileExists(sPath) ) // || !bAllASCIIComplain( sPath ) )  // If the file does not exist // 1.4vze Complain and refuse if path contains upper ANSI // 1.5.9ka Allow Unicode file names
+    if ( !bFileExists(sPath) )
         {
         if ( !Shw_pProject()->bOpenMovedFile(&sPath) )
             {
@@ -503,8 +503,6 @@ BOOL CShwDoc::OnNewDocument()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sPath) ) // 1.5.8h 
 			return FALSE; // 1.5.8h 
-//	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze  // 1.5.9ka Allow Unicode file names
-//		return FALSE; // 1.4vze  // 1.5.9ka Allow Unicode file names
 
     CDatabaseTypeProxy* ptrx = NULL;
     CNewDocDlg dlgNewDoc( sGetFileName(sPath, TRUE), &ptrx );
@@ -586,8 +584,6 @@ void CShwDoc::OnCloseDocument()
 BOOL CShwDoc::OnSaveDocument( const char* pszPath )
 {
     ASSERT( pszPath );
-	if ( !bReadOnly() )
-		UnWriteProtect( sUTF8( GetPathName() ) ); // 1.2an Turn off write protect of data file while writing it // 1.4qzhg
     Str8 sMessage;    
     if ( !bSave(pszPath, sMessage) )
         {
@@ -711,7 +707,8 @@ void CShwDoc::OnFileSaveAs()
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgSaveAs( FALSE, NULL, GetPathName() ); // 1.4vze  // 1.5.8h 
-		dlgSaveAs.m_ofn.lpstrInitialDir =  swUTF16( sPath ); // 1.4yp Make File, Save As default to current folder
+        const CString initialDir = swUTF16(sPath);
+        dlgSaveAs.m_ofn.lpstrInitialDir = initialDir;
 		dlgSaveAs.m_ofn.lpstrTitle = _T(" "); // 1.4vze 
 		if ( iDlgDoModalSetReg( &dlgSaveAs ) != IDOK)  // 1.4vze Do separate file dialog on SaveAs so file name can be checked
 			return; // 1.4vze 
@@ -720,21 +717,16 @@ void CShwDoc::OnFileSaveAs()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sPath) ) // 1.5.8h 
 			return; // 1.5.8h 
-//	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze  // 1.5.9ka Allow Unicode file names
-//		return; // 1.4vze  // 1.5.9ka Allow Unicode file names
-	SetPathName( swUTF16( sPath ), FALSE ); // 1.4vze  // 1.5.8h 
-	if ( !bReadOnly() ) // 1.4raf
-		UnWriteProtect( sName ); // 1.4raf Fix bug of File, Save As leaving old file write protected
-//	Str8 sNewName =  sUTF8( dlgSaveAs.GetPathName() ); // 1.4vze 
-//	SetReadOnly( FALSE ); // 1.4wb Fix bug of File, Save As leaving new file write protected
-//	if ( m_pindset ) // 1.4wb 
-//		m_pindset->SetReadOnly( FALSE ); // 1.4wb 
-//	UnWriteProtect( sNewName ); // 1.4wb Fix bug of File, Save As leaving new file write protected
-//    CDocument::OnFileSaveAs();
-//	sName =  sUTF8( GetPathName() ); // get new name // 1.4raf // 1.4rah
-//		UnWriteProtect( sName ); // 1.4raf Fix bug of File, Save As leaving old file write protected // 1.4rah
-	OnSaveDocument( sUTF8( GetPathName() ) ); // 1.4qxd Upgrade OnSaveDocument for Unicode build // 1.4rah Fix bug of File, Save As not writing file
-    SetModifiedFlag( bModified );
+    SetPathName(swUTF16(sPath), FALSE);
+    if (!OnSaveDocument(sPath))
+        {
+        SetPathName(swUTF16(sName), FALSE);
+        SetTitle(sTitle);
+        SetModifiedFlag(bModified);
+        return;
+        }
+    if (!bReadOnly() && swUTF16(sName).CompareNoCase(swUTF16(sPath)) != 0)
+        UnWriteProtect(sName);
 }
 
 // override to do validation

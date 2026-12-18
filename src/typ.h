@@ -163,7 +163,7 @@ public:
 
 	BOOL bUnicode(); // Return true if db contains Unicode langs
 
-    void WritePropertiesIfModified( BOOL bForceWrite=FALSE );
+    BOOL WritePropertiesIfModified( BOOL bForceWrite=FALSE );
     void Update(CUpdate& up);
     void MarkerUpdated(CMarkerUpdate& mup);
     void FilterUpdated(CFilterUpdate& fup);
@@ -220,7 +220,7 @@ private:
     static BOOL s_bReadProperties(Object_istream& obs, const char* pszName,
             const char* pszFileName, CDatabaseTypeSet* ptypsetMyOwner,
             CDatabaseType** pptyp);
-    void WritePropertiesIfModified( BOOL bForceWrite=FALSE );
+    BOOL WritePropertiesIfModified( BOOL bForceWrite=FALSE );
 
     static BOOL s_bReadProxy(const char* pszPath, CDatabaseTypeSet* ptypset,
             CDatabaseTypeProxy** pptrx);
@@ -258,7 +258,7 @@ public:
     BOOL bReadFromString() const { return m_bReadFromString; }
 
     void ReadAllProxies(CNoteList& notlst);
-    void WriteAllModified( BOOL bForceWrite=FALSE );
+    BOOL WriteAllModified( BOOL bForceWrite=FALSE );
     BOOL bSaveProjectPaths(BOOL bForceWrite);
         
     CDatabaseTypeProxy* ptrxAdd( const char* pszName, const char* pszFileName );

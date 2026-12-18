@@ -266,19 +266,15 @@ BOOL CProject::bSaveSettings( BOOL bForceWrite )
         return TRUE;
 
     m_sSavingProjectRoot = sInferProjectRoot();
-    plngset()->WriteAllModified(bForceWrite);
     const BOOL rewriteTypes = !m_sPrevProjectPath.IsEmpty() ||
         (!m_sSavedProjectRoot.IsEmpty() && m_sSavedProjectRoot != m_sSavingProjectRoot);
-    if (rewriteTypes)
+    if (!plngset()->WriteAllModified(bForceWrite) ||
+        !(rewriteTypes ? ptypset()->bSaveProjectPaths(bForceWrite) :
+                         ptypset()->WriteAllModified(bForceWrite)))
         {
-        if (!ptypset()->bSaveProjectPaths(bForceWrite))
-            {
-            m_sSavingProjectRoot.Empty();
-            return FALSE;
-            }
+        m_sSavingProjectRoot.Empty();
+        return FALSE;
         }
-    else
-        ptypset()->WriteAllModified(bForceWrite);
 
     const BOOL saved = bWriteProperties(m_sProjectPath, bForceWrite);
     if (saved)
@@ -346,7 +342,7 @@ BOOL CProject::bWriteProperties(const char* pszPath, BOOL bForceWrite)
         {
         Object_ofstream obs(file);
         WriteProperties(obs);
-        written = fflush(file) == 0 && !ferror(file);
+        written = obs.Close();
         }
 #else
     {
@@ -639,7 +635,7 @@ BOOL CProject::bReadProperties(const char* pszPath, CNoteList& notlst)
 {
     ASSERT( pszPath );
     ASSERT( *pszPath );
-	std::ifstream ios(pszPath);
+	std::ifstream ios(static_cast<LPCWSTR>(swUTF16(pszPath)));
 	if (!ios) {
 		// handle file-not-found
 		return FALSE;
@@ -668,7 +664,7 @@ BOOL CProject::s_bIsProjectFile(const char* pszPath)
 
 BOOL CProject::s_bIsProjectFile(const char* pszPath, Str8& sVersion)
 {
-	std::ifstream ios(pszPath);
+	std::ifstream ios(static_cast<LPCWSTR>(swUTF16(pszPath)));
 	if (!ios) {
 		// handle file-not-found
 		return FALSE;
@@ -942,8 +938,6 @@ BOOL CProject::bOpenMovedFile(Str8* psPath)
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sFileNameExt) ) // 1.5.8h 
 			return FALSE; // 1.5.8h 
-//	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze  // 1.5.9ka Allow Unicode file names
-//		return FALSE; // 1.4vze  // 1.5.9ka Allow Unicode file names
     sMovedPath =  sPath; // 1.4qra // 1.5.8h 
     m_sMovedFileDirPath = sGetDirPath(sMovedPath);  // Remember the directory
     *psPath = sMovedPath;

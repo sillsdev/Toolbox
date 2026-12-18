@@ -1,5 +1,6 @@
 #if !defined(_CCTIO_H)
 #define _CCTIO_H
+#include <stdio.h>
 
 #define BUFFERSIZE 2048
 #define UNGETBUFFERSIZE 100
@@ -10,16 +11,9 @@ typedef struct
     unsigned iBufferFront;
     unsigned iBufferEnd;
     BOOL fEndOfFile;
-#if defined(UNIX)
-    FILE* hfFile;
-#else
-    HFILE hfFile;
-    OFSTRUCT OpenBuff;
-#endif
+    FILE *hfFile;
     BOOL fTextMode;
     BOOL fWrite;
-    long FilePos;
-    UINT fuMode;
 } WFILE;
 
 WFILE * wfopen(char * pszCCTFile, char * mode);

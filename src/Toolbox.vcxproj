@@ -568,6 +568,8 @@
     <ClInclude Include="Prog_d.h" />
     <ClInclude Include="Progbar.h" />
     <ClInclude Include="Progress.h" />
+    <ClInclude Include="FileSafety.h" />
+    <ClInclude Include="ProjectIni.h" />
     <ClInclude Include="Project.h" />
     <ClInclude Include="Ptr.h" />
     <ClInclude Include="Recset.h" />

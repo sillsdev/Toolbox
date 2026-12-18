@@ -758,8 +758,8 @@ BOOL CLookupDlg::bGetCCTable( BOOL bOnlyIfNecessary )
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgCCTable(TRUE, swUTF16( "cct" ), swUTF16( sGetFileName(m_sCCTable) ), lFlags, swUTF16( sFileFilter ) ); // 1.4qrd // 1.5.8h 
-		Str8 sInitialDir = sGetDirPath(m_sCCTable);
-		dlgCCTable.m_ofn.lpstrInitialDir =  swUTF16( sInitialDir ); // 1.4qra
+		const CString initialDir = swUTF16(sGetDirPath(m_sCCTable));
+		dlgCCTable.m_ofn.lpstrInitialDir = initialDir;
 		dlgCCTable.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
 		if ( iDlgDoModalSetReg( &dlgCCTable ) != IDOK )
 			return FALSE;
@@ -768,8 +768,6 @@ BOOL CLookupDlg::bGetCCTable( BOOL bOnlyIfNecessary )
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, m_sCCTable) ) // 1.5.8h 
 			return FALSE; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return FALSE; // 1.4vze 
 
 //	m_sCCTable =  sUTF8( dlgCCTable.GetPathName() ); // 1.4qra
 	m_sCCTable =  sPath; // 1.4qra // 1.5.8h 
@@ -1447,8 +1445,8 @@ void CRearrangeDlg::OnBrowseRulefile()
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgCCTable(TRUE, swUTF16( "rul" ), swUTF16( sGetFileName(m_sRuleFile ) ), lFlags, swUTF16( sFileFilter ) ); // 1.4qrd // 1.5.8h 
-		Str8 sInitialDir = sGetDirPath(m_sRuleFile);
-		dlgCCTable.m_ofn.lpstrInitialDir =  swUTF16( sInitialDir ); // 1.4qra
+		const CString initialDir = swUTF16(sGetDirPath(m_sRuleFile));
+		dlgCCTable.m_ofn.lpstrInitialDir = initialDir;
 		dlgCCTable.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
 		if ( iDlgDoModalSetReg( &dlgCCTable ) != IDOK )
 			return;
@@ -1457,8 +1455,6 @@ void CRearrangeDlg::OnBrowseRulefile()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, m_sRuleFile) ) // 1.5.8h 
 			return; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return; // 1.4vze 
 	m_sRuleFile =  sPath; // 1.4qra // 1.5.8h 
 //	m_sRuleFile =  sUTF8( dlgCCTable.GetPathName() ); // 1.4qra
 	m_lblRuleFile.SetWindowText(  swUTF16( sGetFileName(m_sRuleFile) ) ); // Set display of name // 1.4qpy
@@ -1607,8 +1603,8 @@ void CGenerateDlg::OnBrowseRulefile()
 	if ( !Shw_papp()->bUseCrashFixFileEditDlg() ) // 1.5.8h 
 		{
 		CFileDialog dlgCCTable(TRUE, swUTF16( "rul" ), swUTF16( sGetFileName(m_sRuleFile ) ), lFlags, swUTF16( sFileFilter ) ); // 1.4qrd // 1.5.8h 
-		Str8 sInitialDir = sGetDirPath(m_sRuleFile);
-		dlgCCTable.m_ofn.lpstrInitialDir =  swUTF16( sInitialDir ); // 1.4qra
+		const CString initialDir = swUTF16(sGetDirPath(m_sRuleFile));
+		dlgCCTable.m_ofn.lpstrInitialDir = initialDir;
 		dlgCCTable.m_ofn.lpstrTitle = _T(" "); // 1.4qzhs Fix bad letters in file browse box title
 		if ( iDlgDoModalSetReg( &dlgCCTable ) != IDOK )
 			return;
@@ -1617,8 +1613,6 @@ void CGenerateDlg::OnBrowseRulefile()
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, m_sRuleFile) ) // 1.5.8h 
 			return; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return; // 1.4vze 
 	m_sRuleFile =  sPath; // 1.4qra // 1.5.8h 
 	m_lblRuleFile.SetWindowText(  swUTF16( sGetFileName(m_sRuleFile) ) ); // Set display of name // 1.4qpy
 }

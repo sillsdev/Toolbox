@@ -1,233 +1,83 @@
-/******************************************************************
- *   Buffered File IO routines using Windows I/O
- *   These routines somewhat mimic the behaviour of the standard C
- *   library routines. They use the Windows routines to do the
- *   actual I/O. This seems to solve a problem with calling the CC
- *   DLL from WinWord 6.0 WordBasic. When a DLL is called from
- *   WordBasic, the standard I/O library is not initialized and
- *   so seems to cause problems. These routines fix that. Note that
- *   these routines only implement a subset of the standard I/O routines.
- *   In particular, any file open for output must be explicitly closed
- *   before a program exits, or the output buffer will not be flushed.
- *
- *   Written by Doug Rintoul, Oct 16, 1996
- */ 
+/* Buffered CC file I/O. The stream handles line endings itself so
+   that the Windows CRT never translates CRLF or treats Ctrl-Z as EOF. */
 #if defined(UNIX)
 #include "wtype.h"
-#define DIRSEP '/'
 #else
 #include <windows.h>
-#define DIRSEP '\\'
+#include <share.h>
 #endif
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#if defined(_WINDLL) && !defined(WIN32) && !defined(STATICLINK)
-#include "ccmalloc.h"
-#else
-#include <malloc.h>
-#endif
-#if defined(UNIX)
-#include <stdio.h>
-#include <unistd.h>
-#else
-#include <io.h>
-#include <direct.h>
-#endif
-#if defined(UNIX)
-#include "wtype.h"
-#include "cctio.h"
-#endif
 #include "cc.h"
 #include "cctio.h"
 
 void CloseFile(WFILE * stream)
 {
-#if defined(UNIX)
     fclose(stream->hfFile);
-#else
-    _lclose(stream->hfFile);
-#endif
 }
 
 WFILE * wfopen(char * pszFileName, char * mode)
 {
-    WFILE * stream;
-#if defined(_WINDOWS) || defined(WINDOWS)
-    UINT fuMode;
-#endif
-    char szFileName[PATH_LEN];
-    int len;
-#if defined(_WINDOWS) || defined(WINDOWS)
-    LONG dist;
-    if (strcspn(pszFileName, "\\:") < strlen(pszFileName))
-        strcpy(szFileName, pszFileName);
-    else
-#endif
+    FILE *file;
+    WFILE *stream;
 #if defined(UNIX)
-    if (*pszFileName == DIRSEP)
-        strcpy(szFileName, pszFileName);
-    else
-#endif
+    file = fopen(pszFileName, mode);
+#else
+    wchar_t path[MAX_PATH];
+    const wchar_t *binaryMode;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, pszFileName, -1, path, MAX_PATH))
+        return NULL;
+
+    switch (mode[0])
     {
-        getcwd(szFileName, PATH_LEN);
-        len= strlen(szFileName);
-        if (szFileName[len - 1] != DIRSEP)
-        {
-            szFileName[len]= DIRSEP;
-            szFileName[len+1]= '\0';
-        }
-        strcat(szFileName, pszFileName);
+    case 'r': binaryMode = L"rb"; break;
+    case 'w': binaryMode = L"wb"; break;
+    case 'a': binaryMode = L"ab"; break;
+    default: return NULL;
     }
+    file = _wfsopen(path, binaryMode, mode[0] == 'r' ? _SH_DENYNO : _SH_DENYWR);
+#endif
+    if (!file)
+        return NULL;
 
     stream = malloc(sizeof(WFILE));
-
-    if (stream != NULL)
+    if (!stream)
     {
-
-        stream->iBufferFront= UNGETBUFFERSIZE;
-        stream->iBufferEnd= UNGETBUFFERSIZE;
-        stream->fEndOfFile= FALSE;
-
-        if (strchr(mode, 'b'))
-            stream->fTextMode= FALSE;
-        else
-            stream->fTextMode= TRUE;
-#if defined(UNIX)
-		stream->hfFile = fopen(szFileName, mode);
-			
-		if (stream->hfFile == NULL)
-		{
-			free(stream);
-			stream= NULL;
-		} else {
-			if (strchr(mode, 'a') || strchr(mode, '+') || strchr(mode, 'w'))
-				stream->fWrite= TRUE;
-			else
-				stream->fWrite= FALSE;
-		}
-	}
-#else
-        if (strchr(mode, 'r') || strchr(mode, 'a'))
-        {
-            if (strchr(mode, '+') || strchr(mode, 'a'))
-                fuMode= OF_READWRITE;
-            else
-                fuMode= OF_READ;
-        }
-        else if (strchr(mode, 'w'))
-        {
-            if (strchr(mode, '+'))
-                fuMode= OF_READWRITE | OF_CREATE;
-            else
-                fuMode= OF_WRITE | OF_CREATE;
-        }
-
-		if (fuMode != OF_READ)
-			fuMode|= OF_SHARE_DENY_WRITE;
-
-        stream->hfFile= OpenFile(szFileName, &(stream->OpenBuff), fuMode);
-
-        if (strchr(mode, 'a'))
-        {
-            if (stream->hfFile == HFILE_ERROR)
-            {
-                if (strchr(mode, '+'))
-                    fuMode= OF_READWRITE | OF_CREATE | OF_SHARE_DENY_WRITE;
-                else
-                    fuMode= OF_WRITE | OF_CREATE | OF_SHARE_DENY_WRITE;
-
-                stream->hfFile= OpenFile(szFileName,  &(stream->OpenBuff), fuMode);
-            }
-
-            if (stream->hfFile != HFILE_ERROR)
-            {
-                dist= _llseek(stream->hfFile, 0, SEEK_END);
-            }
-
-        }
-
-
-        if (stream->hfFile == HFILE_ERROR)
-        {
-            free(stream);
-
-            stream= NULL;
-        }
-        else
-        {
-            stream->fuMode= fuMode & ~OF_CREATE;
-
-            if (fuMode & (OF_WRITE | OF_READWRITE))
-                stream->fWrite= TRUE;
-            else
-                stream->fWrite= FALSE;
-
-        }
+        fclose(file);
+        return NULL;
     }
-#endif
-
+    stream->hfFile = file;
+    stream->iBufferFront = stream->iBufferEnd = UNGETBUFFERSIZE;
+    stream->fEndOfFile = FALSE;
+    stream->fTextMode = strchr(mode, 'b') == NULL;
+    stream->fWrite = mode[0] != 'r';
     return stream;
 }
 
 int wfflush(WFILE * stream)
 {
-#if !defined(UNIX)
-    int ReturnCode;
-#endif
-	
-    if (stream->fWrite && stream->iBufferEnd != UNGETBUFFERSIZE)
+    if (stream->fWrite)
     {
-#if defined(UNIX)
-        fwrite(stream->Buffer + UNGETBUFFERSIZE, stream->iBufferEnd - UNGETBUFFERSIZE, 1, stream->hfFile);
-		
-		if (ferror(stream->hfFile))
-		{
-			return EOF;
-		}
-#else
-        ReturnCode= _lwrite(stream->hfFile, stream->Buffer + UNGETBUFFERSIZE, stream->iBufferEnd - UNGETBUFFERSIZE);
-        if (ReturnCode == 0)
-        {
-            MessageBox(NULL, "Error flushing file", "CC.DLL", MB_OK);
+        size_t count = stream->iBufferEnd - UNGETBUFFERSIZE;
+        if (fwrite(stream->Buffer + UNGETBUFFERSIZE, 1, count, stream->hfFile) != count)
             return EOF;
-        }
-        if (ReturnCode == HFILE_ERROR)
-        {
-            MessageBox(NULL, "Error flushing file", "CC.DLL", MB_OK);
+        if (fflush(stream->hfFile) != 0)
             return EOF;
-        }
-#endif		
     }
-
-    stream->iBufferFront= UNGETBUFFERSIZE;
-    stream->iBufferEnd= UNGETBUFFERSIZE;
-
+    stream->iBufferFront = stream->iBufferEnd = UNGETBUFFERSIZE;
     return 0;
 }
 
 int wfclose(WFILE * stream)
 {
-#if !defined(UNIX)
-    int ReturnCode;
-#endif
-    wfflush(stream);
-#if defined(UNIX)
-	fclose(stream->hfFile);
-#else
-    ReturnCode=  _lclose(stream->hfFile);
-#endif
+    // A failed block write must not be retried on close. A short read
+    // caused by an I/O error must not be reported as a normal EOF.
+    int result = ferror(stream->hfFile) ? EOF : wfflush(stream);
+    if (fclose(stream->hfFile) != 0)
+        result = EOF;
     free(stream);
-#if (UNIX)
-	if (ferror(stream->hfFile))
-		return EOF;
-#else
-    if (ReturnCode	== HFILE_ERROR)
-    {
-        MessageBox(NULL, "Error closing file", "CC.DLL", MB_OK);
-        return EOF;
-    }
-#endif
-    return 0;
+    return result;
 }
 
 BOOL wfeof(WFILE * stream)
@@ -262,11 +112,8 @@ int wgetc(WFILE * stream)
     {
         stream->iBufferFront= UNGETBUFFERSIZE;
 
-#if defined(UNIX)
-        stream->iBufferEnd= fread(stream->Buffer + UNGETBUFFERSIZE, 1, BUFFERSIZE, stream->hfFile) + UNGETBUFFERSIZE;
-#else
-        stream->iBufferEnd= _lread(stream->hfFile, stream->Buffer + UNGETBUFFERSIZE, BUFFERSIZE) + UNGETBUFFERSIZE;
-#endif
+        stream->iBufferEnd = fread(stream->Buffer + UNGETBUFFERSIZE, 1, BUFFERSIZE, stream->hfFile)
+            + UNGETBUFFERSIZE;
         if (stream->iBufferEnd == UNGETBUFFERSIZE)
         {
             stream->fEndOfFile= TRUE;
@@ -309,8 +156,6 @@ int wungetc(int ch, WFILE * stream)
 
 int wfputc(int ch, WFILE * stream)
 {
-    int rc;
-
 #if !defined(UNIX)
     if (stream->fTextMode && ch == '\n')
         if (wfputc('\r', stream) == EOF)
@@ -319,20 +164,12 @@ int wfputc(int ch, WFILE * stream)
 		
     if (stream->iBufferEnd == BUFFERSIZE + UNGETBUFFERSIZE)
     {
-#if defined(UNIX)
-        rc= fwrite(stream->Buffer + UNGETBUFFERSIZE, BUFFERSIZE, 1, stream->hfFile);
-        if (ferror(stream->hfFile))
-            return EOF;		
-#else
-        rc= _lwrite(stream->hfFile, stream->Buffer + UNGETBUFFERSIZE, BUFFERSIZE);
-		
-        if (rc == HFILE_ERROR)
+        if (fwrite(stream->Buffer + UNGETBUFFERSIZE, 1, BUFFERSIZE, stream->hfFile) != BUFFERSIZE)
             return EOF;
-#endif
         stream->iBufferEnd= UNGETBUFFERSIZE;
     }
     stream->Buffer[stream->iBufferEnd]= ch;
     (stream->iBufferEnd)++;
 
-    return ch;
+    return (unsigned char)ch;
 }

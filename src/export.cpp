@@ -1,6 +1,7 @@
 // export.cpp
 
 #include "stdafx.h"
+#include "FileSafety.h"
 #include "toolbox.h"
 #include "export.h"
 #include "export_d.h"  // CExportProcessDlg
@@ -136,8 +137,6 @@ BOOL CExportProcess::s_bExportedFileDlg(const char* pszDefaultExt, BOOL bOverwri
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sPath) ) // 1.5.8h 
 			return FALSE; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return FALSE; // 1.4vze 
     return TRUE;
 }
 
@@ -157,19 +156,18 @@ BOOL CExportProcess::s_bBrowseForFile(const char* pszTitle, const char* pszDefau
 		int len = sPath.GetLength();
 		if ( len > 1 && sPath.GetChar(len - 1) == chDirSeparator )
 			sPath = sPath.Left(len - 1);
-		dlgOpen.m_ofn.lpstrInitialDir =  swUTF16( sPath ); // 1.4qra
+		const CString initialDir = swUTF16(sPath);
+		dlgOpen.m_ofn.lpstrInitialDir = initialDir;
 		if ( idHelp != 0 )
 			dlgOpen.SetHelpID(idHelp);  // Help topic only works for Win3.1x
 		if ( iDlgDoModalSetReg( &dlgOpen ) != IDOK )
 			return FALSE;
 		sPath =  sUTF8( dlgOpen.GetPathName() ); // 1.4qra
-		sFilePath =  sUTF8( dlgOpen.GetPathName() ); // 1.4qra
 		}
 	else // 1.5.8h 
 		if ( !bCrashFixBrowseForFileName(sPath, sPath) ) // 1.5.8h 
 			return FALSE; // 1.5.8h 
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return FALSE; // 1.4vze 
+    sFilePath = sPath;
     return TRUE;
 }
 
@@ -412,14 +410,14 @@ BOOL CExportProcessRTF::bWriteChanges(const Str8& sPathTMP,
         BOOL bCurrentWindow, CIndex* pindCur,
         Str8& sMessage)
 {
-    std::ofstream iosTMP(sPathTMP);
+    std::ofstream iosTMP(static_cast<LPCWSTR>(swUTF16(sPathTMP)));
     ASSERT( !m_sPathCCT.IsEmpty() );
     {
     Change_ostream iosChange(m_sPathCCT, iosTMP);
     if ( iosChange.fail() )
         {
-        int iRemoved = remove(m_sPathRTF);
-        iRemoved = remove(sPathTMP);
+        int iRemoved = _wremove(swUTF16(m_sPathRTF));
+        iRemoved = _wremove(swUTF16(sPathTMP));
         return FALSE;
         }
             
@@ -435,8 +433,8 @@ BOOL CExportProcessRTF::bWriteChanges(const Str8& sPathTMP,
     if ( bWriteFailed || iosTMP.fail() )
         {
 		sMessage = sMessage + _("Failed to write file:") + " " + sPathTMP; // 1.5.0fd
-        int iRemoved = remove(m_sPathRTF);
-        iRemoved = remove(sPathTMP);
+        int iRemoved = _wremove(swUTF16(m_sPathRTF));
+        iRemoved = _wremove(swUTF16(sPathTMP));
         return FALSE;
         }
 
@@ -447,12 +445,12 @@ BOOL CExportProcessRTF::bReadChanges(const Str8& sPathTMP, RTF_ostream& sfs,
         CMarkerSet* pmkrset, CMarker* pmkrRecord,
         Str8& sMessage)
 {
-    std::ifstream iosTMP(sPathTMP);
+    std::ifstream iosTMP(static_cast<LPCWSTR>(swUTF16(sPathTMP)));
     if ( iosTMP.fail() )
         {
 		sMessage = sMessage + _("Cannot open file:") + " " + sPathTMP; // 1.5.0fd 
-        int iRemoved = remove(m_sPathRTF);
-        iRemoved = remove(sPathTMP);
+        int iRemoved = _wremove(swUTF16(m_sPathRTF));
+        iRemoved = _wremove(swUTF16(sPathTMP));
         return FALSE;
         }
 
@@ -485,7 +483,7 @@ BOOL CExportProcessRTF::bReadChanges(const Str8& sPathTMP, RTF_ostream& sfs,
     // 1997-12-10 MRP: Win and Mac require that the stream
     // be closed before removing the file, although Win16 doesn't.
     iosTMP.close();
-    int iRemoved = remove(sPathTMP);
+    int iRemoved = _wremove(swUTF16(sPathTMP));
     
     return TRUE;
 }
@@ -536,8 +534,8 @@ BOOL CExportProcessRTF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
     if ( m_bCheckConsistency && !bCheckConsistency(pindCur) )
         return TRUE;
 
-    if ( !m_bChainedTo )
-	    (void) Shw_app().bSaveAllFiles(); // 1.1ga Save all before export
+    if (!m_bChainedTo && !Shw_app().bSaveAllFiles())
+        return FALSE;
 
     Str8 sFileFilter = _("Rich Text Format"); // 1.5.0fz 
 	sFileFilter = sFileFilter + " (*.rtf)|*.rtf||";
@@ -555,8 +553,13 @@ BOOL CExportProcessRTF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 		}
     
     {
+    if (!CanExportTo(swUTF16(sPathDatabase), swUTF16(m_sPathRTF)))
+        {
+        sMessage = Str8(_("Cannot export to this file:")) + " " + m_sPathRTF;
+        return FALSE;
+        }
 	UnWriteProtect( m_sPathRTF ); // 1.2fv Turn off write protect before writing // 1.4qzhg
-    std::ofstream iosExport(m_sPathRTF);
+    std::ofstream iosExport(static_cast<LPCWSTR>(swUTF16(m_sPathRTF)));
     // 1997-11-15 MRP: In MDF's export we don't return from failures here
 
     Str8 sPathTMP;
@@ -603,7 +606,7 @@ BOOL CExportProcessRTF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
     if ( bWriteFailed || iosExport.fail() )
         {
 		sMessage = sMessage + _("Cannot write file:") + " " + m_sPathRTF; // 1.5.0fd 
-        int iRemoved = remove(m_sPathRTF);
+        int iRemoved = _wremove(swUTF16(m_sPathRTF));
         return FALSE;
         }
     }
@@ -621,7 +624,7 @@ BOOL CExportProcessRTF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 		m_pdocExported->OnCloseDocument(); // 1.1ce Close file
 		m_pdocExported = NULL; // 1.1cj Clear file so it can't be referred to again
 		if ( !bDebugKaren ) // 1.4bk Allow Ctrl+Alt+Shift+K to keep chained export files
-			int i = remove(sPathFile); // 1.4bm Delete chained files after RTF export is finished
+			int i = _wremove(swUTF16(sPathFile)); // 1.4bm Delete chained files after RTF export is finished
 		}
 
     return TRUE;
@@ -813,11 +816,8 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
         }
 
 	CDatabaseType* ptyp = m_pexpsetMyOwner->ptypMyOwner(); // 1.4qmj Prevent loop in export of CCTable file
-    if ( !m_bChainedTo )
-		{
-		if ( !ptyp->bCCTable() ) // 1.4qmj Prevent loop in export of CCTable // 1.4qzff
-			(void) Shw_app().bSaveAllFiles(); // 1.1ga Save all before export
-		}
+    if (!m_bChainedTo && !ptyp->bCCTable() && !Shw_app().bSaveAllFiles())
+        return FALSE;
 	if ( ptyp->bCCTable() ) // 1.4qmm // 1.4qzff
 		{
 		int iDot = sPathDatabase.ReverseFind('.'); // 1.4qmn Fix problem if no file type of CCTable file
@@ -825,12 +825,6 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 			iDot = sPathDatabase.GetLength(); // 1.4qmn
 		m_sPathSF = sPathDatabase.Mid( 0, iDot ); // 1.4qmm Export CCTable to same file name as source
 		m_sPathSF = m_sPathSF + ".cct"; // 1.4qmm
-		}
-
-	if ( sGetFileName( sPathDatabase ) == sGetFileName( m_sPathSF ) ) // 1.1bk Don't allow export to same name // 1.2bj Simplify get file name by using tools function
-		{
-        sMessage = _("Can't export to same name as source file");
-		return FALSE;
 		}
 
 	Str8 sFileFilter = _("All files"); // 1.5.0fz 
@@ -850,6 +844,12 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 		if ( !CExportProcess::s_bExportedFileDlg(NULL, TRUE, sFileFilter, &iFilterIndex, m_sPathSF) )
 			return TRUE;
 		}
+
+    if (!CanExportTo(swUTF16(sPathDatabase), swUTF16(m_sPathSF)))
+        {
+        sMessage = Str8(_("Cannot export to this file:")) + " " + m_sPathSF;
+        return FALSE;
+        }
 
 	if ( m_bOverwriteOutputFile ) // 1.1kv Move this up to fix bug of not reloading output file in all cases // 1.1bk If output file to overwrite is loaded, unload before export
 		{
@@ -879,7 +879,12 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 	CIndex* pindExport = NULL; // 1.5.9mn 
 	if ( bCurrentWindow ) // 1.5.9mn 
 		pindExport = pindCur; // 1.5.9mn 
-	pdoc->bWrite( m_sPathSF, TRUE, pindExport, &m_subsetMarkersToExport, bCurrentRecord, prelCur ); // 1.5.9mm Write exported file
+    if (!pdoc || !pdoc->bWrite(m_sPathSF, TRUE, pindExport, &m_subsetMarkersToExport,
+                                bCurrentRecord, prelCur))
+        {
+        sMessage = Str8(_("Cannot write file:")) + " " + m_sPathSF;
+        return FALSE;
+        }
     if ( !m_sPathCCT.IsEmpty() ) // 1.5.9mt If CCT, apply CCT to exported file
 		{
 		if ( !bApplyCCT( m_sPathCCT, m_sPathSF ) ) // 1.5.9mt Apply CC table to file
@@ -891,7 +896,7 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 
 
 #ifdef OLDIOSTREAMEXPORT
-    std::ofstream iosExport(m_sPathSF);
+    std::ofstream iosExport(static_cast<LPCWSTR>(swUTF16(m_sPathSF)));
     // 1997-11-15 MRP: In MDF's export we don't return from failures here
 
     if ( !m_sPathCCT.IsEmpty() )
@@ -899,7 +904,7 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
         Change_ostream* piosChange = new Change_ostream(m_sPathCCT, iosExport); // 1.2fh
         if ( piosChange->fail() )
             {
-            int iRemoved = remove(m_sPathSF);
+            int iRemoved = _wremove(swUTF16(m_sPathSF));
             return FALSE;
             }
         
@@ -923,7 +928,7 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
     if ( bWriteFailed || iosExport.fail() )
         {
 		sMessage = sMessage + _("Cannot write file:") + " " + m_sPathSF; // 1.5.0fd 
-        int iRemoved = remove(m_sPathSF);
+        int iRemoved = _wremove(swUTF16(m_sPathSF));
         return FALSE;
         }
 #endif // OLDIOSTREAMEXPORT
@@ -996,7 +1001,7 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 		m_pdocExported->OnCloseDocument(); // 1.1ce Close file
 		m_pdocExported = NULL; // 1.1cj Clear file so it can't be referred to again
 		if ( !bDebugKaren ) // 1.4bk Allow Ctrl+Alt+Shift+K to keep chained export files
-			int i = remove(sPathFile); // 1.4bj Delete temporary files after chain is finished
+			int i = _wremove(swUTF16(sPathFile)); // 1.4bj Delete temporary files after chain is finished
 		}
 
 	return TRUE;
@@ -1195,8 +1200,8 @@ BOOL CExportProcessXML::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
     if ( m_bCheckConsistency && !bCheckConsistency(pindCur) )
         return TRUE;
 
-    if ( !m_bChainedTo )
-	    (void) Shw_app().bSaveAllFiles(); // 1.1ga Save all before export
+    if (!m_bChainedTo && !Shw_app().bSaveAllFiles())
+        return FALSE;
 
 	Str8 sFileFilter = _("All files"); // 1.5.0fz 
 	sFileFilter += " (*.*)|*.*||"; // 1.5.0fz 
@@ -1215,8 +1220,13 @@ BOOL CExportProcessXML::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 
     CMarkerSet* pmkrset = m_pexpsetMyOwner->ptypMyOwner()->pmkrset();
 
+    if (!CanExportTo(swUTF16(sPathDatabase), swUTF16(m_sPathXML)))
+        {
+        sMessage = Str8(_("Cannot export to this file:")) + " " + m_sPathXML;
+        return FALSE;
+        }
 	UnWriteProtect( m_sPathXML ); // 1.2fv Turn off write protect before writing // 1.4qzhg
-    std::ofstream iosExport(m_sPathXML);
+    std::ofstream iosExport(static_cast<LPCWSTR>(swUTF16(m_sPathXML)));
     // 1997-11-15 MRP: In MDF's export we don't return from failures here
 
 	CDatabaseType* ptyp = m_pexpsetMyOwner->ptypMyOwner(); // 1.5.8a 
@@ -1251,7 +1261,7 @@ BOOL CExportProcessXML::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
         Change_ostream iosChange(m_sPathCCT, iosExport);
         if ( iosChange.fail() )
             {
-            int iRemoved = remove(m_sPathXML);
+            int iRemoved = _wremove(swUTF16(m_sPathXML));
             return FALSE;
             }
         
@@ -1277,26 +1287,39 @@ BOOL CExportProcessXML::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 
     BOOL bWriteFailed = iosExport.fail();
     iosExport.close();  // Flush any remaining output
-    if ( bWriteFailed ) // 1.5.9pb 
+    if (bWriteFailed || iosExport.fail())
         {
 		sMessage = sMessage + _("Cannot write file:") + " " + m_sPathXML; // 1.5.0fd 
-        int iRemoved = remove(m_sPathXML);
+        int iRemoved = _wremove(swUTF16(m_sPathXML));
         return FALSE;
         }
 
 	Str8 sExportedFile; // 1.5.9pd Add xml tail info
-	if ( sXMLTail.GetLength() > 0 && bReadFileIntoString( m_sPathXML, sExportedFile ) ) // 1.5.9pd If xml tail info
-		{
-		sExportedFile += sXMLTail; // 1.5.9pd Add xml tail info
-		bWriteFileFromString( m_sPathXML, sExportedFile ); // 1.5.9pd write file with added tail info
-		}
+    if (!sXMLTail.IsEmpty() &&
+        (!bReadFileIntoString(m_sPathXML, sExportedFile) ||
+         !bWriteFileFromString(m_sPathXML, sExportedFile + sXMLTail)))
+        {
+        sMessage = Str8(_("Cannot write file:")) + " " + m_sPathXML;
+        return FALSE;
+        }
 
 #ifdef XML_DTD
     Str8 sDirPath = sGetDirPath(m_sPathXML);
     Str8 sDTDPath = sPath(sDirPath, m_sDTDName, ".dtd");
+    if (!CanExportTo(swUTF16(sPathDatabase), swUTF16(sDTDPath)))
+        {
+        sMessage = Str8(_("Cannot export to this file:")) + " " + sDTDPath;
+        return FALSE;
+        }
 	UnWriteProtect( sDTDPath ); // 1.2fv Turn off write protect before writing // 1.4qzhg
-    std::ofstream iosDTD(sDTDPath);
+    std::ofstream iosDTD(static_cast<LPCWSTR>(swUTF16(sDTDPath)));
     XML_ostream::s_WriteDTD(iosDTD, pmkrset, m_sRootNode);
+    iosDTD.close();
+    if (!iosDTD)
+        {
+        sMessage = Str8(_("Cannot write file:")) + " " + sDTDPath;
+        return FALSE;
+        }
 #endif
 
 	if ( m_bChainedTo && m_pdocExported ) // 1.1ce If this process was chained to, unload the file
@@ -1306,7 +1329,7 @@ BOOL CExportProcessXML::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 		m_pdocExported->OnCloseDocument(); // 1.1ce Close file
 		m_pdocExported = NULL; // 1.1cj Clear file so it can't be referred to again
 		if ( !bDebugKaren ) // 1.4bk Allow Ctrl+Alt+Shift+K to keep chained export files
-			int i = remove(sPathFile); // 1.4bj Delete temporary files after chain is finished
+			int i = _wremove(swUTF16(sPathFile)); // 1.4bj Delete temporary files after chain is finished
 		}
 
     return TRUE;

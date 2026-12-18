@@ -3,6 +3,7 @@
 // Rod Early 1995-04-19
 
 #include "stdafx.h"
+#include "FileSafety.h"
 #include "toolbox.h"
 #include "shw.h"
 #include "shwdoc.h"
@@ -67,8 +68,10 @@ BOOL bApplyCCT( Str8 sCCT, Str8 sPath ) // 1.5.9mt Apply CC table to file, write
 		sLine = pszBigBuffer;
 		sCCInBuff += sLine; // 1.5.9mh Append line to buffer
 		}
-	fclose( pf ); // 1.5.9mh Close file
-	// Do CC on file
+    const bool readOK = !ferror(pf);
+    if (fclose(pf) != 0 || !readOK)
+        return FALSE;
+    // Do CC on file
 	ChangeTable cct; // 1.5.9mh Change table
 	BOOL bCCSucc = TRUE;
 	bCCSucc = cct.bLoadFromFile( sCCT ); // 1.5.9mh Load change table
@@ -83,10 +86,10 @@ BOOL bApplyCCT( Str8 sCCT, Str8 sPath ) // 1.5.9mt Apply CC table to file, write
 	sMode = "w"; // Set up mode string to write // 1.5.9mh 
 	swMode = swUTF16( sMode ); // Convert mode string to CString // 1.5.9mh 
 	pf = nullptr;
-	_wfopen_s(&pf, swPath, swMode); // 1.5.9mh Open modified file
-	fputs( sCCOutBuff, pf ); // 1.5.9mh Write modified file
-	fclose( pf ); // 1.5.9mh Close file
-	return TRUE; // 1.5.9mt Return success
+    if (_wfopen_s(&pf, swPath, swMode) != 0)
+        return FALSE;
+    const bool written = fputs(sCCOutBuff, pf) != EOF;
+    return CloseOutput(pf) && written;
 	}
 
 int iXMLFind( Str8 s, Str8 &sTag ) // 1.5.9ea Find first XML tag in string, return -1 if no tag found
@@ -369,8 +372,13 @@ BOOL CShwDoc::bRead(const char* pszPath, Str8& sMessage)
 					sLine = pszBigBuffer;
 					sCCInBuff += sLine; // 1.5.9mh Append line to buffer
 					}
-				fclose( pf ); // 1.5.9mh Close file
-				// Do CC on file
+                const bool readOK = !ferror(pf);
+                if (fclose(pf) != 0 || !readOK)
+                    {
+                    sMessage = Str8(_("Cannot read file:")) + " " + sPath;
+                    return FALSE;
+                    }
+                // Do CC on file
 				ChangeTable cctImport; // 1.5.9mh Change table
 				BOOL bCCSucc = TRUE;
 				bCCSucc = cctImport.bLoadFromFile( sImportCCT ); // 1.5.9mh Load change table
@@ -388,14 +396,17 @@ BOOL CShwDoc::bRead(const char* pszPath, Str8& sMessage)
 				sMode = "w"; // Set up mode string to write // 1.5.9mh 
 				swMode = swUTF16( sMode ); // Convert mode string to CString // 1.5.9mh 
 				pf = nullptr;
-				_wfopen_s(&pf, swPath, swMode);
-				fputs( sCCOutBuff, pf ); // 1.5.9mh Write modified file
-				fclose( pf ); // 1.5.9mh Close file
-				// Open CC'd file for import
-				sMode = "r"; // Set up mode string to read // 1.5.9mh 
-				swMode = swUTF16( sMode ); // Convert mode string to CString // 1.5.9mh 
-				pf = nullptr;
-				_wfopen_s(&pf, swPath, swMode);
+                if (_wfopen_s(&pf, swPath, swMode) != 0)
+                    {
+                    sMessage = Str8(_("Cannot open file:")) + " " + sPath;
+                    return FALSE;
+                    }
+                fputs(sCCOutBuff, pf);
+                if (!CloseOutput(pf) || _wfopen_s(&pf, swPath, L"r") != 0)
+                    {
+                    sMessage = Str8(_("Cannot write file:")) + " " + sPath;
+                    return FALSE;
+                    }
 				pszSucc = fgets( pszBigBuffer, BIGBUFMAX, pf ); // 1.5.9mh Read a line
 				sLine = pszBigBuffer; // 1.5.9mh Get first line to prepare for import
 				if ( sLine.Find ( sBOM ) == 0 ) // 1.5.9mh If Byte Order Mark, delete it
@@ -521,8 +532,10 @@ BOOL CShwDoc::bRead(const char* pszPath, Str8& sMessage)
 			CProject* pprj = Shw_papp()->pProject(); // 1.5.9ms 
 			BOOL bBackupSetting = pprj->bNoBackup(); // 1.5.9ms Remember backup setting
 			pprj->SetNoBackup( TRUE ); // 1.5.9ms Don't make backup file on export chain
-			OnSaveDocument( sPath ); // 1.5.9mh Save file
-			pprj->SetNoBackup( bBackupSetting ); // 1.5.9ms Restore backup setting
+            const BOOL saved = OnSaveDocument(sPath);
+            pprj->SetNoBackup(bBackupSetting);
+            if (!saved)
+                return FALSE;
 			}
 		}
 #endif // NEWFILEREAD // 1.5.9hb 
@@ -859,7 +872,7 @@ BOOL CShwDoc::bSave(const char* pszPath, Str8& sMessage)
 
 	if (!bReadOnly())
 	{
-		Str8 sPath = sGetDirPath(pszPath) + sGetFileName(pszPath, TRUE);
+		Str8 sPath = pszPath;
 		Str8 sTempPath = sPath + ".tmp";
 		Str8 sBackupPath = sPath + ".bak";
 
@@ -897,8 +910,9 @@ BOOL CShwDoc::bSave(const char* pszPath, Str8& sMessage)
 			return FALSE;
 		}
 
-		// Atomically swap temp into place
-		UnWriteProtect(sPath);
+        // Leave the original protected until the replacement is complete.
+        const bool wasProtected = bFileReadOnly(sPath);
+        UnWriteProtect(sPath);
 		BOOL bSuccess = FALSE;
 		LPCWSTR pwszBackup = NULL;
 		if (!pprj->bNoBackup())
@@ -927,7 +941,9 @@ BOOL CShwDoc::bSave(const char* pszPath, Str8& sMessage)
 
 		if (!bSuccess)
 		{
-			sMessage.Format("Failed to write file (Win32 code: %lu)", dwErr);
+            if (wasProtected)
+                WriteProtect(sPath);
+            sMessage.Format("Failed to write file (Win32 code: %lu)", dwErr);
 			DeleteFileW(swTempPath);
 			return FALSE;
 		}
@@ -1175,7 +1191,7 @@ BOOL CShwDoc::bWrite(const char* pszPath, BOOL bExport, CIndex* pindExport,
 		Str8 sDBEndTag = "</database>\n"; // 1.5.9eb Make database end tag
 		fputs( sDBEndTag, pf ); // 1.5.9eb Write database end tag
 		fputs( sXMLTail, pf ); // 1.5.9gc Write tail info
-		fclose( pf ); // 1.5.9eb Close file to finish write
+
 		}
 	else // 1.5.9ga Else (not xml), write as sf
 		{
@@ -1228,21 +1244,12 @@ BOOL CShwDoc::bWrite(const char* pszPath, BOOL bExport, CIndex* pindExport,
 			if ( pind->prelNext(prel) ) // 1.5.9mx Don't output extra line break at end of file
 				fputs( "\n", pf ); // 1.5.9eb Output line break between records
 			}
-		fclose( pf ); // 1.5.9ga Close file
-#ifdef OLDOSTREAM // 1.5.9ga Disable old iostream write
-		std::ofstream ios(pszPath);
-		if ( ios.fail() )
-			return FALSE;
-		SF_ostream sfs(ios, FALSE);
-		long lnElements = m_pindset->pindRecordOwner()->lNumRecEls();
-		ASSERT( pszProgressPath );
-		CProgressIndicator prg(lnElements, NULL, pszProgressPath); // 1.4ad Eliminate resource messages sent to progress bar
-		m_pindset->Write( sfs, prg ); // 1.4pcd Fix bug (1.4pcb) of failing to write file correctly
-		BOOL bWriteFailed = ios.fail();     
-		ios.close();  // Flushes any waiting output
-		if ( bWriteFailed || ios.fail() )
-			return FALSE;
-#endif // OLDIOSTREAM
+        }
+    if (!CloseOutput(pf))
+        {
+        if (pdwError)
+            *pdwError = ERROR_WRITE_FAULT;
+        return FALSE;
         }
     return TRUE;
 }

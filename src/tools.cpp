@@ -3,6 +3,7 @@
 #endif
 
 #include "stdafx.h"
+#include "FileSafety.h"
 #include "toolbox.h"
 
 #include "tools.h"
@@ -76,6 +77,31 @@ BOOL bFileReadOnly( Str8 sPath ) // 1.5.9mf Test file for read only // 1.5.9mj C
 	return _waccess( swUTF16( sPath ), 2) != 0; // 1.5.9mf _access returns 0 on success // 1.5.9mj Change to waccess
 }
 
+namespace
+{
+// ASCII separators cannot occur inside a UTF-8 multibyte character.
+// Keep the original separators and drive-relative prefixes (e.g. C:file).
+struct FileParts
+{
+    explicit FileParts(const std::string& path)
+    {
+        const auto slash = path.find_last_of("/\\");
+        const auto start = slash != std::string::npos ? slash + 1 :
+            (path.size() >= 2 && path[1] == ':' ? 2u : 0u);
+        directory = path.substr(0, start);
+        name = path.substr(start);
+        const auto dot = name.rfind('.');
+        if (dot != std::string::npos)
+            {
+            extension = name.substr(dot);
+            name.erase(dot);
+            }
+    }
+
+    std::string directory, name, extension;
+};
+}
+
 Str8 sChangeFileExt(const char* pszFile, const char* pszExt)
 {
 #ifdef _MAC
@@ -92,14 +118,8 @@ Str8 sChangeFileExt(const char* pszFile, const char* pszExt)
         sNewFile += ".";
     sNewFile += pszExt;
 #else
-    char drive[_MAX_DRIVE];
-    char dir[_MAX_DIR];
-    char fname[_MAX_FNAME];
-    char ext[_MAX_EXT];
-
-	_splitpath_s(pszFile, drive, _MAX_DRIVE, dir, _MAX_DIR, fname, _MAX_FNAME, ext, _MAX_EXT);
-	std::string newPath = std::string(drive) + dir + fname + pszExt;
-	Str8 sNewFile = newPath.c_str();
+    const FileParts parts(pszFile);
+    Str8 sNewFile = (parts.directory + parts.name + pszExt).c_str();
 #endif // _MAC
 
     return sNewFile;
@@ -292,16 +312,12 @@ void XferFileLabel( const char* pszFromPath, const char* pszToPath)
 // Returns the drive+folder portion of the given path
 Str8 sGetDirPath(const char* pszFile)
 {
-    char dir[_MAX_PATH];
 #ifdef _MAC
+    char dir[_MAX_PATH];
     MacSplitPath( pszFile, dir, NULL, NULL );
     return Str8(dir);
 #else
-    char drive[_MAX_DRIVE];
-	_splitpath_s(pszFile, drive, _MAX_DRIVE, dir, _MAX_DIR, NULL, 0, NULL, 0);
-	std::string newPath = std::string(drive) + dir;
-	Str8 sNewFile = newPath.c_str();
-	return sNewFile;
+    return FileParts(pszFile).directory.c_str();
 #endif
 }
 
@@ -311,15 +327,14 @@ Str8 sGetFileName(const char* pszFile, BOOL bIncludeExt)
     char fname[256];
     char ext[6];
     MacSplitPath( pszFile, NULL, fname, bIncludeExt ? ext : NULL );
-#else
-	char fname[_MAX_FNAME];
-    char ext[_MAX_EXT];
-	_splitpath_s(pszFile, NULL, 0, NULL, 0, fname, _MAX_FNAME, bIncludeExt ? ext : NULL, bIncludeExt ? _MAX_EXT : 0);
-#endif
     Str8 sName(fname);
     if (bIncludeExt)
         sName += ext;
     return sName;
+#else
+    const FileParts parts(pszFile);
+    return bIncludeExt ? (parts.name + parts.extension).c_str() : parts.name.c_str();
+#endif
 }
 
 Str8 sGetFileExt(const char* pszFile)
@@ -327,11 +342,10 @@ Str8 sGetFileExt(const char* pszFile)
 #ifdef _MAC
     char ext[6];
     MacSplitPath( pszFile, NULL, NULL, ext );
-#else
-    char ext[_MAX_EXT];
-	_splitpath_s(pszFile, NULL, 0, NULL, 0, NULL, 0, ext, _MAX_EXT);
-#endif
     Str8 sName(ext);
+#else
+    Str8 sName(FileParts(pszFile).extension.c_str());
+#endif
     if ( sName.GetLength() > 0 )
         sName = sName.Mid( 1 ); // Cut off the dot!
     return sName;
@@ -344,9 +358,7 @@ Str8 sGetDrive(const char* pszFile)
     MacSplitPath( pszFile, dir, NULL, NULL );
     return Str8(dir);
 #else
-    char drive[_MAX_DRIVE];
-	_splitpath_s(pszFile, drive, _MAX_DRIVE, NULL, 0, NULL, 0, NULL, 0);
-    return Str8(drive);
+    return pszFile[0] && pszFile[1] == ':' ? Str8(pszFile).Left(2) : Str8();
 #endif
 }
 
@@ -448,20 +460,14 @@ BOOL bEquivFilePath(const char* psz1, const char* psz2)
 void Path1632DLL(Str8& sPathDLL)
 {
 #ifndef _MAC
-    char pszDrive[_MAX_DRIVE];
-    char pszDir[_MAX_DIR];
-    char pszFileName[_MAX_FNAME];
-    char pszExt[_MAX_EXT];
-	_splitpath_s(sPathDLL, pszDrive, _MAX_DRIVE, pszDir, _MAX_DIR, pszFileName, _MAX_FNAME, pszExt, _MAX_EXT);
-    int lenFileName = strlen(pszFileName);
-    if ( 1 < lenFileName )
+    FileParts parts(static_cast<const char*>(sPathDLL));
+    if (parts.name.size() >= 2)
         {
-        const char* psz = pszFileName + lenFileName - 2;
-        if ( bEqual(psz, "16") || bEqual(psz, "32") )
-            pszFileName[lenFileName - 2] = '\0';
+        const auto suffix = parts.name.substr(parts.name.size() - 2);
+        if (suffix == "16" || suffix == "32")
+            parts.name.resize(parts.name.size() - 2);
         }
-	std::string newPath = std::string(pszDrive) + pszDir + pszFileName + pszExt;
-    sPathDLL = newPath.c_str();
+    sPathDLL = (parts.directory + parts.name + parts.extension).c_str();
 #endif
 }
 
@@ -477,33 +483,6 @@ Str8 sOnlyAlphanumeric( Str8 s ) // 1.4vzc Make a string only alphanumeric
 			i++;
 		}
 	return s;
-	}
-
-BOOL bAllASCII( Str8 s ) // 1.4vzc Check string for all ASCII chars
-	{
-	int i = 0;
-	while ( i < s.GetLength() )
-		{
-		int c = s.GetChar( i );
-		if ( !( __isascii( c ) ) )
-			return FALSE;
-		else
-			i++;
-		}
-	return TRUE;
-	}
-
-BOOL bAllASCIIComplain( Str8 sPath ) // 1.4vze Check string for all ASCII chars, complain and return false if not all
-	{
-	if ( !bAllASCII( sPath ) ) // 1.4vze 
-		{
-		Str8 sMessage = _("Toolbox cannot handle path with non-Roman character:"); // 1.5.0fg 
-		sMessage = sMessage + " " + sPath; // 1.5.0fg 
-		AfxMessageBox( sMessage ); // 1.4vze 
-		return FALSE; // 1.4vze 
-		}
-	else
-		return TRUE; // 1.4vze 
 	}
 
 Str8 sUniqueFileName(const char* pszDirPath, const char* pszName,
@@ -1034,7 +1013,12 @@ BOOL bReadFileIntoString( Str8 sPath, Str8& sIn ) // 1.5.9pd Read file into stri
 	}
 	Str8 sLine; // Str8 form of line for searching and processing
 	const char* pszSucc = fgets( pszBigBuffer, BIGBUFMAX, pf ); // 1.5.9pd Read a line
-	sLine = pszBigBuffer; // 1.5.9pd Get first line
+	if (!pszSucc)
+        {
+        const bool empty = !ferror(pf);
+        return fclose(pf) == 0 && empty;
+        }
+    sLine = pszBigBuffer; // 1.5.9pd Get first line
 	Str8 sBOM = "﻿"; // 1.5.9pd UTF8 Byte Order Mark
 	if ( sLine.Find ( sBOM ) == 0 ) // 1.5.9pd If Byte Order Mark, delete it 
 		sLine = sLine.Mid( 3 ); // 1.5.9pd
@@ -1044,18 +1028,17 @@ BOOL bReadFileIntoString( Str8 sPath, Str8& sIn ) // 1.5.9pd Read file into stri
 		sLine = pszBigBuffer;
 		sIn += sLine; // 1.5.9pd Append line to buffer
 		}
-	fclose( pf ); // 1.5.9pd Close file
-	return TRUE; // 1.5.9pd 
+    const bool readOK = !ferror(pf);
+    return fclose(pf) == 0 && readOK;
 	}
 
 BOOL bWriteFileFromString( Str8 sPath, Str8 sOut ) // 1.5.9pd Write file from string
 	{
-	Str8 sMode = "w"; // Set up mode string to write // 1.5.9pd 
-	FILE* pf = nullptr;
-	_wfopen_s(&pf, swUTF16( sPath ), swUTF16( sMode ));
-	fputs( sOut, pf ); // 1.5.9pd Write modified file
-	fclose( pf ); // 1.5.9pd Close file
-	return TRUE; // 1.5.9pd 
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, swUTF16(sPath), L"w") != 0)
+        return FALSE;
+    const bool written = fputs(sOut, file) != EOF;
+    return CloseOutput(file) && written;
 	}
 
 FILE* pfFileOpenWrite( const char* pszPath ) // 1.6.4ad Open FILE for write

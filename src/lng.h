@@ -218,7 +218,7 @@ public:
 #else
     void WriteProperties(Object_ostream& obs) const;
 #endif
-    void WritePropertiesIfModified( BOOL bForceWrite=FALSE );
+    BOOL WritePropertiesIfModified( BOOL bForceWrite=FALSE );
     
 #ifdef prjWritefstream // 1.6.4aa 
    void WriteRef(Object_ofstream& obs, const char* pszQualifier) const;
@@ -765,7 +765,7 @@ private:
             const char* pszFileName, CLangEncSet* plngsetMyOwner);
     CLangEnc* plngNew();
 
-    void WritePropertiesIfModified( BOOL bForceWrite=FALSE );
+    BOOL WritePropertiesIfModified( BOOL bForceWrite=FALSE );
 
     static BOOL s_bReadProxy(const char* pszPath, CLangEncSet* plngset,
             CLangEncProxy** pplrx);
@@ -813,7 +813,7 @@ public:
     virtual ~CLangEncSet();
 
     void ReadAllProxies(CNoteList& notlst);
-    void WriteAllModified( BOOL bForceWrite=FALSE );
+    BOOL WriteAllModified( BOOL bForceWrite=FALSE );
     BOOL bReadLangEncRef(Object_istream& obs, const char* pszQualifier,
             CLangEnc*& plng);
 

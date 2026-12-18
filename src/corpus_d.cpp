@@ -163,8 +163,12 @@ Str8 CCorpusDlg::sFirstFolder() const
 			}
 		if (sPath.IsEmpty())
 			{	// last resort - we must provide something
-			char buffer[_MAX_PATH];
-			sPath = _getcwd(buffer,_MAX_PATH);
+			wchar_t* folder = _wgetcwd(nullptr, 0);
+            if (folder)
+                {
+                sPath = sUTF8(folder);
+                free(folder);
+                }
 			}
 		return sPath;
 		}

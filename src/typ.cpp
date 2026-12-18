@@ -93,9 +93,9 @@ BOOL CDatabaseType::bWriteProperties(const char* path, BOOL bForceWrite) const
         return FALSE;
     Object_ofstream obs(file);
     WriteProperties(obs);
-    return fflush(file) == 0 && !ferror(file);
+    return obs.Close();
 #else
-    std::ofstream file(path);
+    std::ofstream file(static_cast<LPCWSTR>(swUTF16(path)));
     if (!file)
         return FALSE;
     Object_ostream obs(file);
@@ -205,9 +205,7 @@ void CDatabaseType::TemplateWriteProperties(Object_ostream& obs) const
 BOOL CDatabaseType::bReadProperties(CNoteList& notlst, BOOL bLocateMissing)
 {
     const Str8& sPath = m_ptrxMyProxy->sPath();
-	if ( !bAllASCIIComplain( sPath ) ) // 1.4vze 
-		return FALSE; // 1.4vze 
-	std::ifstream ios(sPath);
+	std::ifstream ios(static_cast<LPCWSTR>(swUTF16(sPath)));
 	if (!ios)
         return FALSE;
 
@@ -468,14 +466,19 @@ BOOL CDatabaseType::bUnicode() // Return true if db contains Unicode langs
 }
 
 
-void CDatabaseType::WritePropertiesIfModified( BOOL bForceWrite)
+BOOL CDatabaseType::WritePropertiesIfModified(BOOL bForceWrite)
 {
-    if ( !m_bModified && !bForceWrite )
-        return;
-        
-    ASSERT( !m_ptrxMyProxy->ptypsetMyOwner()->bReadFromString() );
-    const Str8& sPath = m_ptrxMyProxy->sPath();
-    WriteProperties( sPath );
+    if (!m_bModified && !bForceWrite)
+        return TRUE;
+    ASSERT(!m_ptrxMyProxy->ptypsetMyOwner()->bReadFromString());
+    const Str8 path = m_ptrxMyProxy->sPath();
+    if (!bWriteProperties(path, bForceWrite))
+        {
+        AfxMessageBox(Str8(_("Cannot write file:")) + " " + path);
+        return FALSE;
+        }
+    m_bModified = FALSE;
+    return TRUE;
 }
 
 void CDatabaseType::Update(CUpdate& up)
@@ -706,10 +709,9 @@ BOOL CDatabaseTypeProxy::s_bReadProperties(Object_istream& obs, const char* pszN
     return TRUE;
 }
 
-void CDatabaseTypeProxy::WritePropertiesIfModified( BOOL bForceWrite)
+BOOL CDatabaseTypeProxy::WritePropertiesIfModified(BOOL bForceWrite)
 {
-    if ( m_ptyp )
-        m_ptyp->WritePropertiesIfModified( bForceWrite );
+    return !m_ptyp || m_ptyp->WritePropertiesIfModified(bForceWrite);
 }
 
 BOOL CDatabaseTypeProxy::s_bReadProxy(const char* pszPath,
@@ -720,7 +722,7 @@ BOOL CDatabaseTypeProxy::s_bReadProxy(const char* pszPath,
     ASSERT( pptrx );
     ASSERT( !*pptrx );  // If it isn't NULL now, there will be a leak.
 
-    std::ifstream ios( pszPath );
+    std::ifstream ios(static_cast<LPCWSTR>(swUTF16(pszPath)));
     if ( ios.fail() )
         return FALSE;
 
@@ -767,31 +769,26 @@ static BOOL s_bCopyTMP(const CDatabaseType* ptypToCopyFrom,
         const Str8& sPathTMP, CDatabaseType* ptypNew,
         Str8& sMessage)
 {
-    // 1. Write properties to a temporary file
-    ptypToCopyFrom->WriteProperties( sPathTMP ); // 5.99f Encapslute write of database type file
-
-    // 2. Read properties from the temporary file
-    {  // Scope of iosTMP and obsTMP for reading
-    std::ifstream iosTMP(sPathTMP);
-    if ( iosTMP.fail() )
+    if (!ptypToCopyFrom->bWriteProperties(sPathTMP, TRUE))
         {
-        int i = remove(sPathTMP);
-		sMessage = sMessage + _("Cannot open file:") + " " + sPathTMP; // 1.5.0fd 
+        sMessage = Str8(_("Cannot write file:")) + " " + sPathTMP;
         return FALSE;
         }
-        
-    CNoteList notlst;
-    Object_istream obsTMP(iosTMP, notlst);
-    if ( !ptypNew->bReadProperties(obsTMP) )
-        {
-        int i = remove(sPathTMP);
-        return FALSE;
-        }
-    }  // Delete iosTMP and obsTMP for reading
 
-    // 3. Remove the temporary file
-    int i = remove(sPathTMP);
-    return TRUE;
+    BOOL copied = FALSE;
+    {
+        std::ifstream input(static_cast<LPCWSTR>(swUTF16(sPathTMP)));
+        if (input)
+            {
+            CNoteList notes;
+            Object_istream properties(input, notes);
+            copied = ptypNew->bReadProperties(properties);
+            }
+    }
+    _wremove(swUTF16(sPathTMP));
+    if (!copied)
+        sMessage = Str8(_("Cannot read file:")) + " " + sPathTMP;
+    return copied;
 }
 
 static const char* s_pszExtTMP = ".tmp";
@@ -959,9 +956,6 @@ void CDatabaseTypeSet::ReadAllProxies(CNoteList& notlst)
 			Shw_papp()->SetWriteProtectedSettings( TRUE );
 			UnWriteProtect( pfle->pszPath() ); // 1.2aj Always clear write protect of settings files // 1.4qzhg
 			}
-		Str8 sPath = pfle->pszPath(); // 1.4vze 
-		if ( !bAllASCII( sPath ) ) // 1.4vze 
-			continue; // 1.4vze Don't load database type files with non-ANSI in file name
         if ( CDatabaseTypeProxy::s_bReadProxy(pfle->pszPath(), this, &ptrx) )
             CSet::Add(ptrx);
         }
@@ -979,11 +973,12 @@ CDatabaseTypeProxy* CDatabaseTypeSet::ptrxAdd( const char* pszName, const char* 
     return ptrx;
 }
 
-void CDatabaseTypeSet::WriteAllModified( BOOL bForceWrite )
+BOOL CDatabaseTypeSet::WriteAllModified(BOOL bForceWrite)
 {
-    CDatabaseTypeProxy* ptrx = ptrxFirst();
-    for ( ; ptrx; ptrx = ptrxNext(ptrx) )
-        ptrx->WritePropertiesIfModified( bForceWrite );
+    for (auto ptrx = ptrxFirst(); ptrx; ptrx = ptrxNext(ptrx))
+        if (!ptrx->WritePropertiesIfModified(bForceWrite))
+            return FALSE;
+    return TRUE;
 }
 
 
@@ -1197,7 +1192,11 @@ void CDatabaseTypeSet::Delete(CSetEl** ppsel)
         return;
 
     Str8 sPathToBeDeleted = sPath(m_sSettingsDirPath, sFileName);
-    int iResult = remove(sPathToBeDeleted);
+    if (_wremove(swUTF16(sPathToBeDeleted)) != 0 && errno != ENOENT)
+        {
+        AfxMessageBox(Str8(_("Cannot delete file:")) + " " + sPathToBeDeleted);
+        return;
+        }
     CSet::Delete(ppsel);
 }
 
