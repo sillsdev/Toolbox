@@ -6,6 +6,8 @@
 #include "stdafx.h"
 #include "toolbox.h"
 #include "xml.h"
+#include "InterlinearStructure.h"
+#include "crecpos.h"
 #include "cfield.h"  // class CField
 #include "ddx.h"  // Shw_bNeedsToBeTrimmed
 #include <ctype.h>  // isupper
@@ -805,3 +807,55 @@ void XML_ostream::WriteString(const char* pszContents) // 1.4pcf Write string in
     m_ios << pszContents; // 1.4kmb Write string with no extra markers or nl
 	}
 #endif
+// Return the last field consumed, or null for an ordinary field.
+const CField* WriteInterlinearXml(Field_ostream& out, const CRecPos& start,
+                                 const CMarker* parse, const CMarkerSubSet& subset,
+                                 BOOL first)
+{
+    CInterlinearBundle bundle;
+    if (!CInterlinearBundleReader::TryRead(start, parse, bundle))
+        return nullptr;
+
+    auto emit = [&](const CFieldSpan& span) {
+        auto marker = span.field->pmkr();
+        if (subset.bIncludes(marker))
+        {
+            CField part(marker, span.field->sContents().Mid(span.begin, span.end - span.begin));
+            out.WriteField(&part, first);
+        }
+    };
+
+    // Legacy XML resumes immediately after the first tier if it was empty.
+    if (bundle.words.empty())
+        return bundle.first;
+
+    CRecPos lower = start;
+    while (lower.pfld->pmkr() != parse && !lower.bLastInBundle())
+        lower.NextField();
+
+    for (const auto& word : bundle.words)
+    {
+        for (const auto& span : word.tiers)
+        {
+            emit(span);
+            first = FALSE;
+        }
+        for (const auto& morph : word.morphemes)
+            for (const auto& span : morph)
+                emit(span);
+
+        // Without a parse tier XML historically emits the final tier again
+        // in individual columns. Keep this out of the shared word model.
+        if (lower.pfld->pmkr() != parse)
+        {
+            lower.iChar = word.tiers.front().begin;
+            int limit = word.tiers.front().end;
+            if (limit == start.pfld->GetLength())
+                limit = lower.pfld->GetLength();
+            for (const auto& column : CInterlinearBundleReader::ReadColumns(lower, limit))
+                for (const auto& span : column)
+                    emit(span);
+        }
+    }
+    return bundle.words.back().morphemes.empty() ? lower.pfld : bundle.last;
+}

@@ -4,6 +4,7 @@
 #include "FileSafety.h"
 #include "toolbox.h"
 #include "export.h"
+#include "DocxExport.h"
 #include "export_d.h"  // CExportProcessDlg
 #include "mdf_d.h"  // CMDFDlg
 #include "obstream.h"  // Object_ostream, Object_istream
@@ -398,7 +399,7 @@ static void s_Export(Field_ostream& sfs, CDatabaseType* ptyp, BOOL bCurrentRecor
         if ( !bCurrentWindow )
             pind = ((CIndex*)pindCur)->pindsetMyOwner()->pindRecordOwner();
         CProgressIndicator prg(pind->lNumRecEls(), NULL, sPath); // 1.4ad Eliminate resource messages sent to progress bar
-        pind->WriteElements(sfs, ptyp, prg, subsetMarkersToExport,
+        pind->WriteElements(sfs, ptyp, &prg, subsetMarkersToExport,
             bPriKeyFieldFirst, FALSE, bAddAlphDiv);
         }
 }
@@ -1478,6 +1479,8 @@ void CExportProcessSet::ReadProperties(Object_istream& obs)
                 m_bMDF = TRUE;
                 }
             }
+        else if ( CDocxExport::Read(obs, this, &pexp) )
+            Add(pexp);
         else if ( CExportProcessXML::s_bReadProperties(obs, this, &pexp) )
             {
             if ( pexp )
@@ -1630,6 +1633,8 @@ BOOL CExportProcessSet::bAdd(CSetEl** ppselNew)
     if ( dlgType.DoModal() != IDOK )
         return FALSE;
 
+    if (dlgType.IsDocx())
+        return CDocxExport::Add(this, ppselNew);
     if ( bMDF )
         {
         CMDFDlg dlg(this, FALSE, (CExportProcessMDF**)ppselNew);  // 1999-05-21 MRP

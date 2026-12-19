@@ -1,0 +1,344 @@
+#include "test_common.h"
+#include "InterlinearLayout.h"
+#include "DocxWriter.h"
+#include <atlbase.h>
+#include "crecpos.h"
+#include "obstream.h"
+#include <sstream>
+
+TEST_CASE("Formatting profiles round trip custom roles and preserve defaults")
+{
+    CFormattingProfiles profiles;
+    std::ostringstream data;
+    Object_ostream output(data);
+    profiles.Write(output);
+    CHECK(data.str().empty());
+    auto paper = profiles.Get("Paper example");
+    CHECK(paper.wordGapTwips == 72);
+    CHECK(paper.indentTwips == 432);
+    CHECK(paper.extraLineTwips == 0);
+    paper.name = "My examples";
+    paper.text = "line";
+    paper.translation = "meaning";
+    paper.partOfSpeech = "";
+    paper.alignMorphemes = true;
+    REQUIRE(profiles.Save(paper));
+    paper.extraLineTwips = 30;
+    REQUIRE(profiles.Save(paper));
+    REQUIRE(profiles.Save(CFormattingProfile{}));
+    profiles.Write(output);
+    std::istringstream dataIn(data.str());
+    CNoteList notes;
+    Object_istream input(dataIn, notes);
+    CFormattingProfiles restored;
+    REQUIRE(restored.Read(input));
+    REQUIRE(restored.Read(input));
+    REQUIRE(restored.Custom().size() == 2);
+    auto saved = restored.Get("My examples");
+    CHECK(saved.text == "line");
+    CHECK(saved.translation == "meaning");
+    CHECK(saved.partOfSpeech.IsEmpty());
+    CHECK(saved.hideText);
+    CHECK(saved.alignMorphemes);
+    CHECK(saved.italicBreakdown);
+    CHECK(saved.extraLineTwips == 30);
+    CHECK(saved.quotes == CFormattingProfile::Quotes::Single);
+    CHECK(saved.referencePosition == CFormattingProfile::Reference::Omit);
+    CHECK_FALSE(restored.Get("Complete text").hideText);
+    CHECK(restored.Get("Paper example").text == "tx");
+}
+
+namespace {
+struct ExampleProfile
+{
+    CLangEncSet languages{"1.0", ""};
+    CMarkerSet markers{&languages};
+    CMarker* reference = markers.pmkrAdd_MarkAsNew("id");
+    CMarker* text = markers.pmkrAdd_MarkAsNew("tx");
+    CMarker* parts = markers.pmkrAdd_MarkAsNew("mb");
+    CMarker* gloss = markers.pmkrAdd_MarkAsNew("ge");
+    CMarker* pos = markers.pmkrAdd_MarkAsNew("ps");
+    CMarker* translation = markers.pmkrAdd_MarkAsNew("meaning");
+    CFormattingProfile profile = CFormattingProfile::PaperExample();
+    CRecord record{new CField(reference, "A7")};
+
+    ExampleProfile()
+    {
+        profile.translation = "meaning";
+        profile.reference = "id";
+        CMarker_Test::SetInterlinear(text, TRUE);
+        CMarker_Test::SetInterlinear(parts);
+        CMarker_Test::SetInterlinear(gloss);
+        CMarker_Test::SetInterlinear(pos);
+        record.Add(new CField(text, "rain stops"));
+        record.Add(new CField(parts, "rain stop-s"));
+        record.Add(new CField(gloss, "RAIN STOP-3"));
+        record.Add(new CField(pos, "N    V"));
+        record.Add(new CField(text, "now"));
+        record.Add(new CField(parts, "now"));
+        record.Add(new CField(gloss, "NOW"));
+        record.Add(new CField(translation, "It stops\nraining."));
+        record.Add(new CField(translation, "'Already quoted.'"));
+        record.Add(new CField(pos, "noun"));
+    }
+};
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Paper profile applies only to confidently associated fields")
+{
+    auto result = CRecordFormatter(nullptr, nullptr, profile).Format(record);
+    REQUIRE(result.size() == 5);
+    const auto& words = std::get<CFormattedBundle>(result[0]);
+    REQUIRE(words.size() == 2);
+    CHECK(words[0].numberPlaceholder);
+    CHECK_FALSE(words[1].numberPlaceholder);
+    REQUIRE(words[0].tiers.size() == 2);
+    CHECK(words[0].tiers[0].italic);
+    CHECK_FALSE(words[0].tiers[1].italic);
+    CHECK_FALSE(std::get<CFormattedBundle>(result[1]).front().numberPlaceholder);
+    const auto& quoted = std::get<CFormattedField>(result[2]);
+    CHECK(quoted.prefix == u8"\u2018");
+    CHECK(quoted.suffix == u8"\u2019");
+    CHECK(quoted.role == ExampleRole::Translation);
+    CHECK(std::get<CFormattedField>(result[3]).prefix.empty());
+    CHECK(std::get<CFormattedField>(result[4]).source.field == record.pfldLast());
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Paper profile moves complete references after repeated translations")
+{
+    profile.referencePosition = CFormattingProfile::Reference::AfterTranslation;
+    profile.parenthesizeReference = true;
+    profile.quotes = CFormattingProfile::Quotes::Double;
+    CRecordFormatter formatter(nullptr, nullptr, profile);
+    auto result = formatter.Format(record);
+    REQUIRE(result.size() == 6);
+    CHECK(std::get<CFormattedField>(result[2]).prefix == u8"\u201c");
+    const auto& moved = std::get<CFormattedField>(result[4]);
+    CHECK(moved.source.field == record.pfldFirst());
+    CHECK(moved.prefix == "(");
+    CHECK(moved.suffix == ")");
+    auto range = formatter.FormatSelection(CRecPos(0, record.pfldFirst(), &record),
+        CRecPos(2, record.pfldFirstWithMarker(translation), &record));
+    REQUIRE(range.size() == 4);
+    CHECK(std::get<CFormattedField>(range.front()).source.field == record.pfldFirst());
+    CHECK(std::get<CFormattedField>(range.back()).prefix.empty());
+    CHECK(record.pfldFirst()->sContents() == "A7");
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Interlinear layout wraps aligned words and retains oversized words")
+{
+    auto blocks = CRecordFormatter(nullptr, nullptr, profile).Format(record);
+    const auto& words = std::get<CFormattedBundle>(blocks.at(0));
+    auto measure = [](const CFormattedField& cell) {
+        return cell.source.begin == 0 ? 100 : 200;
+    };
+    const int exact = profile.indentTwips + 100 + profile.wordGapTwips + 200;
+    auto lines = WrapInterlinear(words, profile, exact, measure);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].width == exact);
+    CHECK(lines[0].first == 0);
+    CHECK(lines[0].end == 2);
+    for (int width : {exact - 1, 1})
+    {
+        lines = WrapInterlinear(words, profile, width, measure);
+        REQUIRE(lines.size() == 2);
+        CHECK(lines[0].end == 1);
+        CHECK(lines[1].first == 1);
+        CHECK(lines[1].end == 2);
+        CHECK(lines[1].width == profile.indentTwips + 200);
+    }
+    CHECK(WrapInterlinear({}, profile, 100).empty());
+    auto measured = WrapInterlinear(words, profile, 50000);
+    REQUIRE(measured.size() == 1);
+    CHECK(measured[0].width > profile.indentTwips + profile.wordGapTwips);
+}
+
+TEST_CASE("Interlinear layout accounts for spanning words and widest morpheme tiers")
+{
+    CFormattedBundle words(1);
+    auto& word = words.front();
+    auto widthCell = [](int width) { return CFormattedField{{nullptr, 0, width}, {}}; };
+    word.tiers.push_back(widthCell(181));
+    word.morphemes = {{widthCell(60), widthCell(80)}, {widthCell(40)}};
+    auto measure = [](const CFormattedField& cell) { return cell.source.end; };
+    CFormattingProfile profile;
+    profile.alignMorphemes = true;
+    auto lines = WrapInterlinear(words, profile, 200, measure);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].width == 181);
+    REQUIRE(lines[0].columns[0].size() == 2);
+    CHECK(lines[0].columns[0][0] == 110);
+    CHECK(lines[0].columns[0][1] == 71);
+    profile.alignMorphemes = false;
+    word.tiers.clear();
+    lines = WrapInterlinear(words, profile, 200, measure);
+    CHECK(lines[0].width == 120);
+    CHECK(lines[0].columns[0].size() == 1);
+}
+
+
+namespace {
+std::string DisplayText(const CFormattedField& field)
+{
+    std::string text;
+    for (const auto& run : field.DisplayRuns())
+        text += run.text;
+    return text;
+}
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Paper profile puts original text above the table and excludes selected markers")
+{
+    profile.hideText = false;
+    profile.separateText = profile.italicText = true;
+    profile.excludedMarkers = "meaning ge";
+    auto blocks = CRecordFormatter(nullptr, nullptr, profile).Format(record);
+    REQUIRE(blocks.size() == 3);
+    const auto& bundle = std::get<CFormattedBundle>(blocks[0]);
+    REQUIRE(bundle.size() == 2);
+    REQUIRE(bundle.front().above.size() == 1);
+    CHECK(bundle.back().above.empty());
+    CHECK(bundle.front().above.front().italic);
+    CHECK(DisplayText(bundle.front().above.front()) == "rain stops");
+    REQUIRE(bundle.front().tiers.size() == 1);
+    CHECK(bundle.front().tiers.front().source.field->pmkr() == parts);
+    CHECK(DisplayText(std::get<CFormattedField>(blocks.back())) == "noun");
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Paper profile only moves final parenthetical attributions when enabled")
+{
+    CRecord example(new CField(text, "go"));
+    example.Add(new CField(parts, "go"));
+    example.Add(new CField(translation, "Go (now). (Speaker (B))"));
+    example.Add(new CField(translation, "'Leave.' (A)"));
+    example.Add(new CField(translation, "Stay (here"));
+    auto result = CRecordFormatter(nullptr, nullptr, profile).Format(example);
+    CHECK(DisplayText(std::get<CFormattedField>(result.at(1))) == u8"\u2018Go (now). (Speaker (B))\u2019");
+    profile.trailingAttribution = true;
+    result = CRecordFormatter(nullptr, nullptr, profile).Format(example);
+    CHECK(DisplayText(std::get<CFormattedField>(result.at(1))) == u8"\u2018Go (now).\u2019 (Speaker (B))");
+    CHECK(DisplayText(std::get<CFormattedField>(result.at(2))) == "'Leave.' (A)");
+    CHECK(DisplayText(std::get<CFormattedField>(result.at(3))) == u8"\u2018Stay (here\u2019");
+    auto selected = CRecordFormatter(nullptr, nullptr, profile).FormatSelection(
+        CRecPos(0, example.pfldFirst(), &example), CRecPos(2, example.pfldFirstWithMarker(translation), &example));
+    CHECK(DisplayText(std::get<CFormattedField>(selected.back())) == "Go");
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Interlinear layout preserves explicit line breaks and unequal tier lengths")
+{
+    CRecord example(new CField(text, "blue\nred"));
+    example.Add(new CField(parts, "bright-blue\nred"));
+    example.Add(new CField(gloss, "BLUE\nRED"));
+    for (bool join : {false, true})
+    {
+        profile.joinLines = join;
+        auto blocks = CRecordFormatter(nullptr, nullptr, profile).Format(example);
+        REQUIRE(blocks.size() == 1);
+        const auto& words = std::get<CFormattedBundle>(blocks.front());
+        REQUIRE(words.size() == 2);
+        CHECK(DisplayText(words.at(0).tiers.at(0)) == "bright-blue");
+        CHECK(DisplayText(words.at(1).tiers.at(1)) == "RED");
+        CHECK(words.at(1).tiers.at(0).source.field == example.pfldFirstWithMarker(parts));
+        CHECK(WrapInterlinear(words, profile, 10000).size() == (join ? 1 : 2));
+    }
+    CRecord uneven(new CField(text, "two\nlines"));
+    uneven.Add(new CField(parts, "one line"));
+    profile.hideText = false;
+    auto fields = CRecordFormatter(nullptr, nullptr, profile).Format(uneven);
+    REQUIRE(fields.size() == 2);
+    CHECK(DisplayText(std::get<CFormattedField>(fields[0])) == "two\nlines");
+    CHECK(DisplayText(std::get<CFormattedField>(fields[1])) == "one line");
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Interlinear layout closes affix and clitic gaps across styles")
+{
+    auto em = markers.pmkrAdd_MarkAsNew("em");
+    CMarker_Test::SetCharacterStyle(em);
+    CRecord example(new CField(text, "replay"));
+    example.Add(new CField(parts, "re  - |em{play}  =  it  "));
+    auto result = CRecordFormatter(nullptr, nullptr, profile).Format(example);
+    const auto& cell = std::get<CFormattedBundle>(result.at(0)).at(0).tiers.at(0);
+    CHECK(DisplayText(cell) == "re-play=it");
+    auto runs = cell.DisplayRuns();
+    REQUIRE(runs.size() == 3);
+    CHECK(runs[1].style == em);
+    CHECK(runs[1].text == "play");
+    CHECK(example.pfldLast()->sContents() == "re  - |em{play}  =  it  ");
+}
+
+TEST_CASE("Formatting profiles keep clipboard width and selection independent of export edits")
+{
+    CFormattingProfiles settings;
+    auto paper = CFormattingProfile::PaperExample();
+    paper.name = "Draft";
+    paper.hideText = false;
+    paper.separateText = paper.trailingAttribution = paper.joinLines = true;
+    paper.excludedMarkers = "abc xyz";
+    REQUIRE(settings.SaveClipboard(paper, 7200));
+    paper.name = "Book";
+    REQUIRE(settings.Save(paper));
+    std::ostringstream data;
+    Object_ostream output(data);
+    settings.Write(output);
+    std::istringstream in(data.str());
+    CNoteList notes;
+    Object_istream input(in, notes);
+    CFormattingProfiles restored;
+    while (!input.bAtEnd())
+        REQUIRE(restored.Read(input));
+    CHECK(restored.ClipboardName() == "Draft");
+    CHECK(restored.ClipboardWidth() == 7200);
+    const auto p = restored.Get("Draft");
+    CHECK(p.separateText);
+    CHECK(p.trailingAttribution);
+    CHECK(p.joinLines);
+    CHECK(p.excludedMarkers == "abc xyz");
+}
+
+
+TEST_CASE_FIXTURE(ExampleProfile, "Paper profile distinguishes ordinary glosses and respects intervening notes")
+{
+    auto note = markers.pmkrAdd_MarkAsNew("note");
+    CRecord entry(new CField(gloss, "ordinary gloss"));
+    entry.Add(new CField(reference, "reference"));
+    entry.Add(new CField(note, "keep unless excluded"));
+    entry.Add(new CField(text, "read"));
+    entry.Add(new CField(gloss, "READ"));
+    auto complete = CRecordFormatter(nullptr, nullptr, profile).Format(entry);
+    REQUIRE(complete.size() == 4);
+    CHECK(std::get<CFormattedField>(complete[0]).role == ExampleRole::None);
+    CHECK(std::get<CFormattedField>(complete[1]).role == ExampleRole::None);
+    CHECK(std::get<CFormattedField>(complete[2]).source.field->pmkr() == note);
+    profile.excludedMarkers = "note";
+    auto concise = CRecordFormatter(nullptr, nullptr, profile).Format(entry);
+    REQUIRE(concise.size() == 2);
+    CHECK(std::get<CFormattedField>(concise[0]).role == ExampleRole::None);
+    const auto& words = std::get<CFormattedBundle>(concise[1]);
+    CHECK(words.at(0).tiers.at(0).role == ExampleRole::Gloss);
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "DOCX packages formatted records as an editable document")
+{
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    REQUIRE(SUCCEEDED(init));
+    struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+    CDocxWriter writer;
+    CRecord heading(new CField(gloss, u8"Rain & sky <test> \u2014 caf\u00e9"));
+    writer.Append(CRecordFormatter(nullptr).Format(heading), profile);
+    writer.Append(CRecordFormatter(nullptr, nullptr, profile).Format(record), profile);
+    CComPtr<IStream> stream;
+    REQUIRE(SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)));
+    REQUIRE(writer.Write(nullptr) == E_POINTER);
+    REQUIRE(writer.Write(stream) == S_OK);
+    STATSTG info{};
+    REQUIRE(SUCCEEDED(stream->Stat(&info, STATFLAG_NONAME)));
+    REQUIRE(info.cbSize.LowPart > 100);
+    REQUIRE(SUCCEEDED(stream->Seek({}, STREAM_SEEK_SET, nullptr)));
+    std::string bytes(info.cbSize.LowPart, '\0');
+    REQUIRE(stream->Read(bytes.data(), info.cbSize.LowPart, nullptr) == S_OK);
+    CHECK(bytes.substr(0, 2) == "PK");
+    CHECK(bytes.find("word/document.xml") != std::string::npos);
+    CHECK(bytes.find("[Content_Types].xml") != std::string::npos);
+    CHECK(bytes.find("_rels/.rels") != std::string::npos);
+}
+

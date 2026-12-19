@@ -348,7 +348,7 @@ public:
     void WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressIndicator& prg); // 1.4qpb
     void WriteElement(Field_ostream& sfs, CDatabaseType* ptyp, const CRecLookEl* prel) const; // 1.4qpb
 
-    void WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressIndicator& prg, // 1.4qpb
+    void WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressIndicator* progress,
             const CMarkerSubSet& subsetMarkersToExport,
             BOOL bPriKeyFieldFirst, BOOL bMDF, BOOL bAddAlphDiv );
     void WriteElement(Field_ostream& sfs, CDatabaseType* ptyp, const CRecLookEl* prel, // 1.4qpb

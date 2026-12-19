@@ -58,6 +58,10 @@ public:
         if (pmkr) pmkr->SetInterlinear(bIsFirst);
     }
 
+    static void SetCharacterStyle(CMarker* marker) {
+        marker->m_bCharStyle = TRUE;
+    }
+
     static void SetParent(CMarker* pSub, CMarker* pParent) {
         if (pSub) pSub->SetMarkerOverThis(pParent);
     }

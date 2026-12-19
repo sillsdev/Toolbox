@@ -12,6 +12,10 @@
     <ClCompile Include="test_cproject.cpp" />
     <ClCompile Include="test_crecord.cpp" />
     <ClCompile Include="test_crecpos.cpp" />
+    <ClCompile Include="test_InterlinearStructure.cpp" />
+    <ClCompile Include="test_FormattedField.cpp" />
+    <ClCompile Include="test_FormattingProfile.cpp" />
+    <ResourceCompile Include="FormattingSettingsTest.rc" />
     <ClCompile Include="test_interlin.cpp" />
     <ClCompile Include="test_main.cpp" />
     <ClCompile Include="test_cmstring.cpp" />

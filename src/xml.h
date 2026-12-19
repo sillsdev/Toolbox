@@ -15,6 +15,13 @@
 
 class CMarker;  // mkr.h
 class CMarkerSet;  // mkr.h
+class CField;
+class CMarkerSubSet;
+class CRecPos;
+
+const CField* WriteInterlinearXml(Field_ostream& out, const CRecPos& start,
+                                 const CMarker* parse, const CMarkerSubSet& subset,
+                                 BOOL first);
 
 // 1999-10-11 MRP: Don't write the Document Type Definition
 // If anything, an XML Schema (.xsd file) would be better,

@@ -50,3 +50,5 @@ END
 // Add additional manually edited resources here...
 
 /////////////////////////////////////////////////////////////////////////////
+
+#include "../FormattingSettings.rc2"

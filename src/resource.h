@@ -918,6 +918,8 @@
 #define IDC_MDF_edtChainProcess         1971
 #define IDC_UseInternalKeyboard         1972
 #define IDC_Copyright                   1973
+#define ID_EDIT_FORMATTED_SETTINGS      32854
+#define IDD_FORMATTED_SETTINGS          497
 #define IDS_FILSET_TITLE                61264
 #define IDS_MKRSET_TITLE                61266
 #define IDS_VARSET_TITLE                61287
@@ -931,9 +933,9 @@
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        497
-#define _APS_NEXT_COMMAND_VALUE         32854
-#define _APS_NEXT_CONTROL_VALUE         1973
+#define _APS_NEXT_RESOURCE_VALUE        499
+#define _APS_NEXT_COMMAND_VALUE         32855
+#define _APS_NEXT_CONTROL_VALUE         2135
 #define _APS_NEXT_SYMED_VALUE           125
 #endif
 #endif

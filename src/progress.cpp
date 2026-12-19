@@ -15,7 +15,8 @@ CProgressIndicator::CProgressIndicator(DWORD dwMaxRange, UINT idsMessage,
 	Str8 sMessage = ""; // 1.4ab Always use null string for message
 
 	m_pbar = Shw_pbarStatus();
-	m_pbar->InitializeProgress(dwMaxRange, sMessage, bShowPercent);
+	if (m_pbar) // No status bar in a headless export.
+		m_pbar->InitializeProgress(dwMaxRange, sMessage, bShowPercent);
 //	pdlgCancel = new CProgressDlg( bCancelEnabled ); // 1.4ac Eliminate cancel button from progress indicator
 }
 
@@ -26,20 +27,21 @@ CProgressIndicator::CProgressIndicator(DWORD dwMaxRange, UINT idsMessage,
 	Str8 sMessage = ""; // 1.4ab Always use null string for message
 
 	m_pbar = Shw_pbarStatus();
-	m_pbar->InitializeProgress(dwMaxRange, sMessage, bShowPercent);
+	if (m_pbar) // No status bar in a headless export.
+		m_pbar->InitializeProgress(dwMaxRange, sMessage, bShowPercent);
 //	pdlgCancel = new CProgressDlg( bCancelEnabled ); // 1.4ac Eliminate cancel button from progress indicator
 }
 
 CProgressIndicator::~CProgressIndicator()
 {
-	m_pbar->EndProgress();
+	if (m_pbar) m_pbar->EndProgress();
 //	pdlgCancel->Destroy(); // kill the cancel button dialog // 1.4ac Eliminate cancel button from progress indicator
 //	delete pdlgCancel; // 1.4ac Eliminate cancel button from progress indicator
 }
 
 BOOL CProgressIndicator::bUpdateProgress(DWORD dwPos, BOOL bHandleMessages)
 {
-	m_pbar->UpdateProgress(dwPos);
+	if (m_pbar) m_pbar->UpdateProgress(dwPos);
 	return TRUE; // 1.4ac Eliminate cancel button from progress indicator
 }
 

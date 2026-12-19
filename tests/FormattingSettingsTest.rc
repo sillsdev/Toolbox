@@ -1,0 +1,6 @@
+#include <afxres.h>
+#include "../src/resource.h"
+#include "../src/FormattingSettings.rc2"
+
+#include "../src/DocxExport.rc2"
+#include "../src/ExportProcessType.rc2"

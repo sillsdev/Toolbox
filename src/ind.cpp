@@ -3,6 +3,8 @@
 #include "stdafx.h"
 #include "toolbox.h"
 #include "ind.h"
+#include "InterlinearStructure.h"
+#include "xml.h"
 #include "typ.h"
 #include "obstream.h"  // classes Object_istream, Object_ostream
 #include "sfstream.h"  // class Field_ostream. SF_ostream
@@ -1140,7 +1142,7 @@ void CIndex::WriteElement(Field_ostream& sfs, CDatabaseType* ptyp, const CRecLoo
         sfs.WriteField(pfld, bFirstField);
 }
 
-void CIndex::WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressIndicator& prg, // 1.4qpb
+void CIndex::WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressIndicator* progress,
         const CMarkerSubSet& subsetMarkersToExport,
         BOOL bPriKeyFieldFirst, BOOL bMDF, BOOL bAddAlphDiv)
 {
@@ -1181,7 +1183,8 @@ void CIndex::WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressInd
 				}
 			}
 		WriteElement(sfs, ptyp, prel, subsetMarkersToExport, bPriKeyFieldFirst, bMDF); // 1.4qpb
-        (void) prg.bUpdateProgress(++lnElements);
+        if (progress)
+            progress->bUpdateProgress(++lnElements);
 		if ( ptyp->bTextFile() && pmkrPriKey() == ptyp->pmkrRef() ) // 1.1th If text file sorted by reference, move to next record
 			{
 			CRecord* precCur = prel->prec(); // 1.1th If text file, move to next record
@@ -1243,97 +1246,20 @@ void CIndex::WriteElement(Field_ostream& sfs, CDatabaseType* ptyp, const CRecLoo
         }
     else
         {
-		CMarker* pmkrParse = NULL; // 1.4qpc Find marker that is output of parse
-		CInterlinearProcList* pintprclst = ptyp->pintprclst(); // 1.4qpc
-		if ( pintprclst ) // 1.4qpc If there is an interlinear proc list
-			{
-			for ( CInterlinearProc* pintprc = pintprclst->pintprcFirst(); pintprc; pintprc = pintprclst->pintprcNext( pintprc ) ) // 1.4qpc For each proc
-				{
-				if ( pintprc->bParseProc() ) // 1.4qpc If this is parse, remember its output marker
-					{
-					pmkrParse = pintprc->pmkrTo(); // 1.4qpc
-					break; // 1.4qpc Don't look further, so as to remember the first one
-					}
-				}
-			}
+        const CMarker* parse = sfs.bXML()
+            ? CInterlinearBundleReader::ParseMarker(ptyp->pintprclst()) : nullptr;
         BOOL bFirstField = TRUE;
-        for ( ; pfld; pfld = prec->pfldNext(pfld), bFirstField = FALSE )
-			{
-			CRecPos rpsTemp( 0, pfld, prec);  // 1.5.7b Make temp rps to test for interlinear
-			if ( sfs.bXML()  // 1.4qpa Make XML export do structured interlinear
-					&& rpsTemp.bInterlinear() // 1.5.7b Fix bug of double word output on unannotated interlinear
-					&& pfld->pmkr()->bFirstInterlinear() ) // 1.4qpa If XML and first interlinear line, do each word separately
-				{
-				CRecPos rpsStartWd( 0, pfld, prec); // 1.4qpa Set start of word
-				CRecPos rpsOut = rpsStartWd; // 1.4qpa
-				int iWdFldEnd = rpsStartWd.pfld->GetLength(); // 1.4qpa
-				while ( rpsStartWd.iChar < iWdFldEnd ) // 1.4qpa For each word in first line of interlinear, output XML
-					{
-					CRecPos rpsEndWd = rpsStartWd.rpsNextWdBeginBundle(); // 1.4qpa Find end of word
-					rpsOut = rpsStartWd; // 1.4qpa
-					int iWdLen = rpsEndWd.iChar - rpsStartWd.iChar; // 1.4qpa
-					Str8 sOut;
-					while ( TRUE ) // 1.4qpd While this field is not the output of a parse, output the whole word
-						{
-						CMarker* pmkrOut = rpsOut.pfld->pmkr(); // 1.4qpd
-						if ( pmkrOut == pmkrParse ) // 1.4qpd If parse proc, stop this loop
-							break;
-						int iLen = iWdLen; // 1.4qpf Fix bug (1.4qpe) of annotation cut short at end of line
-						if ( rpsEndWd.bEndOfField() ) // 1.4qpf
-							iLen = rpsOut.pfld->GetLength(); // 1.4qpf
-						sOut = rpsOut.pfld->sContents(); // 1.4qpa Make temp string to output
-						sOut = sOut.Mid( rpsOut.iChar, iLen ); // 1.4qpa
-						CField fldOut( rpsOut.pfld->pmkr(), sOut ); // 1.4qpa Make temp field to output
-						CField* pfldOut = &fldOut; // 1.4qpa
-						if ( subsetMarkersToExport.bIncludes(pfldOut->pmkr()) )
-							sfs.WriteField(pfldOut, bFirstField);
-						bFirstField = FALSE; // 1.4qpe
-						if ( !rpsOut.bLastInBundle() ) // 1.4qpd
-							rpsOut.NextField(); // 1.4qpd
-						else
-							break;
-						}
-					CRecPos rpsStartMorph( rpsStartWd.iChar, rpsOut.pfld, prec); // 1.4qpg Fix bug (1.4qpf) of repeating morphs multiple times // 1.4qpe Set start of morpheme
-					int iEndMorph = rpsEndWd.iChar; // 1.4qpe Use word length for length of morpheme
-					if ( rpsEndWd.iChar >= iWdFldEnd ) // 1.4qpe If word is last one in line, use full length of morpheme line
-						iEndMorph = rpsStartMorph.pfld->GetLength(); // 1.4qpe
-					while ( rpsStartMorph.iChar < iEndMorph ) // 1.4qpe For each morph in morphs of current word, output XML
-						{
-						CRecPos rpsEndMorph = rpsStartMorph; // 1.4qpe Find end of morph
-						if ( !rpsEndMorph.bEndOfField() ) // 1.4qpe If not at end, move one before looking
-							rpsEndMorph.iChar++;
-						while ( !rpsEndMorph.bEndOfField() && !rpsEndMorph.bAtWdBegInBundle() ) // 1.4qpe While more and not at wd begin bundle, move forward
-							rpsEndMorph.iChar++; // 1.4qpe Move forward
-						rpsOut = rpsStartMorph; // 1.4qpe
-						int iMorphLen = rpsEndMorph.iChar - rpsStartMorph.iChar; // 1.4qpe
-						while ( TRUE ) // 1.4qpe While this field is not the last of the bundle, output the morph annotations
-							{
-							int iLen = iMorphLen; // 1.4qpf Fix bug (1.4qpe) of annotation cut short at end of line
-							if ( rpsEndMorph.bEndOfField() ) // 1.4qpf
-								iLen = rpsOut.pfld->GetLength(); // 1.4qpf
-							sOut = rpsOut.pfld->sContents(); // 1.4qpe Make temp string to output
-							sOut = sOut.Mid( rpsOut.iChar, iLen ); // 1.4qpe
-							CField fldOut( rpsOut.pfld->pmkr(), sOut ); // 1.4qpe Make temp field to output
-							CField* pfldOut = &fldOut; // 1.4qpe
-							if ( subsetMarkersToExport.bIncludes(pfldOut->pmkr()) )
-								sfs.WriteField(pfldOut, bFirstField);
-							if ( !rpsOut.bLastInBundle() ) // 1.4qpe
-								rpsOut.NextField(); // 1.4qpe
-							else
-								break;
-							}
-						rpsStartMorph.iChar = rpsEndMorph.iChar; // 1.4qpe
-						}
-					rpsStartWd.iChar = rpsEndWd.iChar; // 1.4qpa
-					}
-				pfld = rpsOut.pfld; // 1.4qpd
-				}
-			else
-				{
-				if ( subsetMarkersToExport.bIncludes(pfld->pmkr()) )
-					sfs.WriteField(pfld, bFirstField);
-				}
-			}
+        while (pfld)
+            {
+            const CField* last = sfs.bXML()
+                ? WriteInterlinearXml(sfs, CRecPos(0, pfld, prec), parse,
+                                      subsetMarkersToExport, bFirstField)
+                : nullptr;
+            if (!last && subsetMarkersToExport.bIncludes(pfld->pmkr()))
+                sfs.WriteField(pfld, bFirstField);
+            pfld = prec->pfldNext(last ? last : pfld);
+            bFirstField = FALSE;
+            }
         }
 }
 

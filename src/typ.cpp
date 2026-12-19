@@ -145,6 +145,7 @@ void CDatabaseType::WriteProperties(Object_ostream& obs) const
     m_prtp.WriteProperties(obs);
 
     ASSERT( m_pexpset );
+    m_formattingProfiles.Write(obs);
     m_pexpset->WriteProperties(obs);  // 1997-11-15 MRP
 
 	obs.WriteBool(psz_bPreventNumbering, m_bPreventNumbering);
@@ -229,6 +230,7 @@ BOOL CDatabaseType::bReadProperties(Object_istream& obs)
     m_iInterlinCharWd = 8; // Give a default in case not in the settings file
     Str8 sRecordMarker;
     CMarker* pmkrSecKey = NULL;
+    m_formattingProfiles = CFormattingProfiles{};
     COldExportProcessSet* pexpsetOld = new COldExportProcessSet(this);
     delete m_pexpset;
     m_pexpset = NULL;
@@ -276,6 +278,8 @@ BOOL CDatabaseType::bReadProperties(Object_istream& obs)
                 m_mrflstSecKeys.AddMarkerRef(pmkrSecKey);
             pmkrSecKey = NULL;
             }
+        else if ( m_formattingProfiles.Read(obs) )
+            ;
         else if ( CExportProcessSet::s_bReadProperties(obs, this, &m_pexpset) )
             ;
 		else if ( obs.bReadBool(psz_bPreventNumbering, m_bPreventNumbering) )

@@ -34,7 +34,8 @@ public:
     CExportProcessTypeDlg(BOOL bEnableMDF, BOOL* pbMDF, BOOL* pbXML,
     		BOOL* pbRTF);
     
-    enum { eSF = 0, eRTF, eXML, eMDF };
+    enum { eSF = 0, eRTF, eXML, eMDF, eDocx };
+    bool IsDocx() const { return m_iFormat == eDocx; }
 
 protected:
     virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV support

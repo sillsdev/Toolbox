@@ -82,6 +82,8 @@ void CExportProcessTypeDlg::OnOK()
         *m_pbXML = TRUE;
         *m_pbRTF = FALSE;
         }
+    else if ( m_iFormat == eDocx )
+        *m_pbMDF = *m_pbXML = *m_pbRTF = FALSE;
     else if ( m_iFormat == eMDF )
         {
         *m_pbMDF = TRUE;

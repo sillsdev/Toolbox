@@ -13,6 +13,7 @@
 #include "printinf.h"
 #include "number.h"
 #include "export.h"
+#include "FormattingProfile.h"
 #include <fstream>
 
 class CMarkerUpdate;
@@ -54,6 +55,7 @@ private:
     int m_iInterlinCharWd; // Char width to use for interlinear display
     CRefCount m_refReadOnlyIndexSets;
 
+    CFormattingProfiles m_formattingProfiles;
     CExportProcessSet* m_pexpset;  // 1997-11-15 MRP
 
 	BOOL m_bPreventNumbering; // 1999-02-16 TLB
@@ -139,6 +141,21 @@ public:
 
     BOOL bMultiDictionaryFormatter() const;
     void SetMultiDictionaryFormatter(BOOL b);
+    const CFormattingProfiles& FormattingProfiles() const { return m_formattingProfiles; }
+    bool SaveClipboardProfile(const CFormattingProfile& profile, int width)
+        {
+        if (!m_formattingProfiles.SaveClipboard(profile, width))
+            return false;
+        m_bModified = TRUE;
+        return true;
+        }
+    bool SaveFormattingProfile(const CFormattingProfile& profile)
+        {
+        if (!m_formattingProfiles.Save(profile))
+            return false;
+        m_bModified = TRUE;
+        return true;
+        }
     CExportProcessSet* pexpset() { return m_pexpset; }
     BOOL bExport(CIndex* pindCur, const CRecLookEl* prelCur,
             const Str8& sPathDatabase, Str8& sMessage);

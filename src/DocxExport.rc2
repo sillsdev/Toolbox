@@ -1,0 +1,19 @@
+#include "DocxExport.h"
+
+IDD_DOCX_EXPORT DIALOGEX 0, 0, 282, 124
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "DOCX Export Properties"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Process &name", -1, 10, 13, 78, 10
+    EDITTEXT IDC_DOCX_NAME, 92, 10, 179, 14, ES_AUTOHSCROLL
+    LTEXT "Formatting &profile", -1, 10, 34, 80, 10
+    COMBOBOX IDC_DOCX_PROFILE, 92, 31, 129, 90, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "&Edit...", IDC_DOCX_EDIT, 226, 30, 45, 16
+    LTEXT "Wrap &width (inches)", -1, 10, 55, 80, 10
+    EDITTEXT IDC_DOCX_WIDTH, 92, 52, 52, 14, ES_AUTOHSCROLL
+    LTEXT "Maximum 6.5 inches", -1, 150, 55, 116, 10
+    LTEXT "Choose the output file when you export.", -1, 10, 77, 259, 10
+    DEFPUSHBUTTON "OK", IDOK, 159, 98, 53, 16
+    PUSHBUTTON "Cancel", IDCANCEL, 218, 98, 53, 16
+END

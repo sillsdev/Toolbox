@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "toolbox.h"
 #include "dlgs.h"
+#include "FormattingSettings.h"
 #include "shw.h"
 
 #include "mainfrm.h"
@@ -97,6 +98,7 @@ BEGIN_MESSAGE_MAP(CShwView, CShwScrollView)
     ON_COMMAND(ID_EDIT_INSERT_FROM_RANGE_SET, OnEditInsertFromRangeSet)
     ON_WM_MOUSEMOVE()
     ON_WM_SETCURSOR()
+    ON_COMMAND(ID_EDIT_FORMATTED_SETTINGS, OnFormattedCopySettings)
     ON_COMMAND(ID_EDIT_COPY, OnEditCopy)
     ON_UPDATE_COMMAND_UI(ID_EDIT_COPY, OnUpdateEditCopy)
     ON_COMMAND(ID_EDIT_CUT, OnEditCut)
@@ -2241,6 +2243,11 @@ BOOL CShwView::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
     if ( nHitTest == HTCLIENT ) // we'll set the cursor ourselves in OnMouseMove()
         return TRUE;
     return CShwScrollView::OnSetCursor( pWnd, nHitTest, message );
+}
+
+void CShwView::OnFormattedCopySettings()
+{
+    EditFormattingSettings(*ptyp(), this);
 }
 
 void CShwView::OnEditCopy()

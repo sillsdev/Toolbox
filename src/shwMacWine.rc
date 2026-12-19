@@ -103,6 +103,7 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Cu&t\tAlt+X",                 ID_EDIT_CUT
         MENUITEM "&Copy\tAlt+C",                ID_EDIT_COPY
+        MENUITEM "Formatted Copy Settin&gs...", ID_EDIT_FORMATTED_SETTINGS
         MENUITEM "&Paste\tAlt+V",               ID_EDIT_PASTE
         MENUITEM SEPARATOR
         MENUITEM "&Find...\tAlt+F",             ID_EDIT_FIND
