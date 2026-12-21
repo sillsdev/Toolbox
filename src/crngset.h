@@ -10,7 +10,7 @@
 
 #include "set.h" // Base class for derivation
 #include "crecpos.h"
-#include "ind.h"
+#include "Index.h"
 
 class CMarker;   //08-25-1997
 class CIndex;    //08-25-1997

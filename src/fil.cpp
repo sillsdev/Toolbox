@@ -5,7 +5,7 @@
 #include "toolbox.h"
 #include "fil.h"
 #include "loc.h"  // CMStringLoc
-#include "ind.h"  // CIndex
+#include "Index.h"  // CIndex
 #include "date.h"  // 1998-04-08 MRP: CDateCon
 #include "not.h"  // CNote
 #include "obstream.h"  // Object_istream, Object_ostream

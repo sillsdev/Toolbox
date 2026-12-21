@@ -4,7 +4,7 @@
 #include "toolbox.h"
 #include "crecord.h"
 #include "crecpos.h"
-#include "ind.h"  // CIndex::pfldSubstituteForNullPriKey()
+#include "Index.h"  // CIndex::pfldSubstituteForNullPriKey()
 #include "date.h"  // CDateCon::s_DateStamp, s_bConvertDateField
 #include "resource.h"
 #include "cck_d.h"

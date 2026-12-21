@@ -10,7 +10,7 @@
 #include "shwdoc.h"
 #include "shwview.h"
 #include "kmn.h"
-#include "ind.h"
+#include "Index.h"
 #include "fil.h"
 
 #ifdef _MAC

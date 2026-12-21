@@ -50,8 +50,8 @@ private:
 // --------------------------------------------------------------------------
 
 class CShwView;  // shwview.h
-class CIndex;  // ind.h
-class CNumberedRecElPtr;  // ind.h
+class CIndex;  // Index.h
+class CNumberedRecElPtr;  // Index.h
 class CField;  // cfield.h
 class CCheckingState; // Forward declaration
 

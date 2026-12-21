@@ -14,7 +14,7 @@
 //08-25-1997
 #include "Progress.h"
 #include "Doclist.h"   // is needed in BuildRangeSet() to have access to all open databases
-#include "Ind.h"
+#include "Index.h"
  
 #ifdef _DEBUG
 #undef THIS_FILE

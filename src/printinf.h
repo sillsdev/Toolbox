@@ -5,7 +5,7 @@
 #ifndef _printinf_h
 #define _printinf_h
 
-#include "ind.h"
+#include "Index.h"
 #include "crecpos.h"
 
 class CPrintPosition : public CDblListEl    // Hungarian ptp

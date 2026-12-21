@@ -2,8 +2,8 @@
 
 #include "stdafx.h"
 #include "toolbox.h"
-// Because of CNumberedRecElPtr, you must include "ind.h" above "cck.h".
-#include "ind.h"  // CIndex, CNumberedRecElPtr
+// Because of CNumberedRecElPtr, you must include "Index.h" above "cck.h".
+#include "Index.h"  // CIndex, CNumberedRecElPtr
 #include "cck.h"
 #include "ddx.h"
 #include "mrfset_d.h"  // CSelectFieldsDlg

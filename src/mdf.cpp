@@ -4,7 +4,7 @@
 #include "FileSafety.h"
 #include "toolbox.h"
 #include "mdf.h"
-#include "ind.h"  // CIndexSet, CIndex, etc.
+#include "Index.h"  // CIndexSet, CIndex, etc.
 #include "typ.h"  // CDatabaseType
 #include "obstream.h"  // Object_istream, Object_ostream
 #if UseCct

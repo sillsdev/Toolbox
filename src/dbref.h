@@ -7,7 +7,7 @@
 #include "cdbllist.h" // For derivation
 #include "cdblel.h" // For derivation
 
-#include "ind.h" // For members
+#include "Index.h" // For members
 
 #include <iostream>
 using namespace std;

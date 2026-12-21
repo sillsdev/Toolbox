@@ -10,7 +10,7 @@
 #include "shwview.h"
 #include "kmn.h"
 #include "seldb_d.h"
-#include "ind.h"
+#include "Index.h"
 #include "progress.h"
 #include "crngset.h"  // CRangeSet
 #include "cck.h"  // CFieldConsistencyChecker

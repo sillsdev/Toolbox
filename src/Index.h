@@ -1,7 +1,7 @@
-// ind.h  Interface for index to database records
+// Index.h  Interface for index to database records
 
-#ifndef IND_H
-#define IND_H
+#ifndef TOOLBOX_INDEX_H
+#define TOOLBOX_INDEX_H
 
 #include "crlookel.h"
 #include "cdbllist.h" // Base class for derivation
@@ -634,4 +634,4 @@ public:
 
 // **************************************************************************
 
-#endif  // IND_H
+#endif  // TOOLBOX_INDEX_H

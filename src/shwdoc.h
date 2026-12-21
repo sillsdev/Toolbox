@@ -6,7 +6,7 @@
 #ifndef _SHWDOC_H
 #define _SHWDOC_H
 
-#include "ind.h"  // class CIndexSet
+#include "Index.h"  // class CIndexSet
 #include "typ.h"  // class CDatabaseType
 
 class Object_istream;  // obstream.h

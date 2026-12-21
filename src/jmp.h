@@ -14,7 +14,7 @@
 #include "Crecpos.h" // CRecPos
 
 class CField;  // cfield.h
-class CIndex;  // ind.h
+class CIndex;  // Index.h
 class CKey;    // recset.h
 class CRecLookEl;  // crlookel.h
 class Object_istream;  // obstream.h

@@ -6,7 +6,7 @@
 #include "mkr.h"
 #include "cdbllist.h"
 #include "cfield.h"
-class CNumberedRecElPtr;  // ind.h
+class CNumberedRecElPtr;  // Index.h
 class CCheckingState; // cck.h
 
 class CRecPos; // Forward reference needed because crecpos.h includes crecord.h
@@ -118,7 +118,7 @@ public:
 
 //------------------------------------------------------
 class CRecLookEl;  // crlookel.h
-class CIndex;  // ind.h
+class CIndex;  // Index.h
 
 // A field iterator traverses the fields in an index element's subrecord
 // according to the marker hierarchy, which gives the effect of a reversal

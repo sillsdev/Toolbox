@@ -4,7 +4,7 @@
 #ifndef RECSET_H
 #define RECSET_H
 
-#include "ind.h"  // class CIndex
+#include "Index.h"  // class CIndex
 
 
 // **************************************************************************

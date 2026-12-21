@@ -5,7 +5,7 @@
 
 #include "export.h"  // CExportProcess
 
-class CIndexSet;  // ind.h
+class CIndexSet;  // Index.h
 class Object_istream;  // obstream.h
 class Object_ostream;  // obstream.h
 class CLangEnc;  // lng.h

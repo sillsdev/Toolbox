@@ -6,7 +6,7 @@
 #include "interlin.h"
 #include "typ.h"
 #include "mainfrm.h"
-#include "ind.h"
+#include "Index.h"
 #include "InterlinearLayout.h"
 #include "resource.h"
 #include "FormattingSettings.h"

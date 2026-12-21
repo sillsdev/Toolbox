@@ -5,7 +5,7 @@
 // CSortDlg dialog
 
 #include "resource.h"
-#include "ind.h"
+#include "Index.h"
 
 class CSortDlg : public CDialog
 {

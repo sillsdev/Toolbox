@@ -3,7 +3,7 @@
 #ifndef MULTMAT_H
 #define MULTMAT_H
 
-#include "ind.h"
+#include "Index.h"
 #include "dbref.h"
 #include "resource.h"
 

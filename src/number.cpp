@@ -8,7 +8,7 @@
 #include "number.h"
 #include "progress.h"
 #include "resource.h"
-#include "ind.h"
+#include "Index.h"
 #include "obstream.h"  // Object_ostream, Object_istream
 #include "crlookel.h"
 #include "crecord.h"

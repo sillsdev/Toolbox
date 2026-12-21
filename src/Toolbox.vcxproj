@@ -336,7 +336,7 @@
     <ClCompile Include="hide_d.cpp" />
     <ClCompile Include="html.cpp" />
     <ClCompile Include="HugeStr.cpp" />
-    <ClCompile Include="Ind.cpp" />
+    <ClCompile Include="Index.cpp" />
     <ClCompile Include="InterlinearStructure.cpp" />
     <ClCompile Include="FormattedField.cpp" />
     <ClCompile Include="RecordFormatter.cpp" />
@@ -540,7 +540,7 @@
     <ClInclude Include="Hint.h" />
     <ClInclude Include="Hints.h" />
     <ClInclude Include="Hugestr.h" />
-    <ClInclude Include="Ind.h" />
+    <ClInclude Include="Index.h" />
     <ClInclude Include="Interlin.h" />
     <ClInclude Include="Intprc_d.h" />
     <ClInclude Include="Intsetup.h" />

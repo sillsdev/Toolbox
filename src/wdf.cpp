@@ -5,7 +5,7 @@
 #include "wdf.h"
 #include "typ.h"  // CDatabaseType
 #include "interlin.h"  // CLookupProc
-#include "ind.h"  // CIndexSet
+#include "Index.h"  // CIndexSet
 #include "obstream.h"  // Object_istream, Object_ostream
 
 #include "set_d.h"  // CSetDlg

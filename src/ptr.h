@@ -51,7 +51,7 @@ public:
 
 // --------------------------------------------------------------------------
 
-class CIndex; // ind.h
+class CIndex; // Index.h
 
 class CIndexPtr  // Hungarian: pind
 {

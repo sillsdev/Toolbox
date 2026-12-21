@@ -16,7 +16,7 @@
 #include "toolbox.h" // 1.6.4ac 
 
 class CField;  // cfield.h
-class CIndex;  // ind.h
+class CIndex;  // Index.h
 class CRecLookEl;  // crlookel.h
 class CDateCon;  // 1998-04-08 MRP: date.h
 

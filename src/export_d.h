@@ -8,7 +8,7 @@
 #include "lbo.h"  // CSetListBox
 #include "set_d.h"  // CSetDlg
 
-class CIndex;  // ind.h
+class CIndex;  // Index.h
 class CRecLookEl;  // crlookel.h
 class RtfPageSetup;  // pgs.h
 

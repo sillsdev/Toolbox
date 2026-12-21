@@ -4,7 +4,7 @@
 #include "DocxWriter.h"
 #include "FileSafety.h"
 #include "FormattingSettings.h"
-#include "ind.h"
+#include "Index.h"
 #include "typ.h"
 #include "obstream.h"
 #include "tools.h"

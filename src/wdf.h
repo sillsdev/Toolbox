@@ -124,7 +124,7 @@ private:
 // --------------------------------------------------------------------------
 
 class CLookupProc;  // interlin.h
-class CIndexSet;  // ind.h
+class CIndexSet;  // Index.h
 class CNote;  // not.h
 class CLangEnc;  // lng.h
 class CFieldList;  // rec.h

@@ -11,7 +11,7 @@
 class CExportProcessMDF;  // mdf.h
 class CExportProcessSet;  // export.h
 class RtfPageSetup;  // pgs.h
-class CIndexSet;  // ind.h
+class CIndexSet;  // Index.h
 class CFilter;  // fil.h
 
 

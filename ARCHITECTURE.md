@@ -586,7 +586,7 @@ sequenceDiagram
 | Module        | Primary Classes                     | Purpose                     |
 | ------------- | ----------------------------------- | --------------------------- |
 | **typ.cpp/h** | `CDatabaseType`, `CDatabaseTypeSet` | Database schema definitions |
-| **ind.cpp/h** | `CIndex`, `CIndexSet`, `CRecLookEl` | Record sorting and indexing |
+| **Index.cpp/h** | `CIndex`, `CIndexSet`, `CRecLookEl` | Record sorting and indexing |
 | **fil.cpp/h** | `CFilter`, `CFilterSet`             | Search/display filters      |
 
 ### 9.3 Interlinearization Modules
@@ -624,7 +624,7 @@ sequenceDiagram
 3. cfield.h    → mkr, cdbllist
 4. crecord.h   → cfield, crecpos
 5. crecpos.h   → crecord (circular with crecord.h)
-6. ind.h       → crecord, fil, ptr
+6. Index.h       → crecord, fil, ptr
 7. typ.h       → mkr, fil, interlin, ind
 8. project.h   → typ, corpus, lng
 9. shwdoc.h    → project, crecord, ind
@@ -642,7 +642,7 @@ graph TD
     RP["crecpos.cpp/h<br/>(CRecPos)"]
     L["lng.cpp/h<br/>(CLangEnc, CLangEncSet)"]
     T["typ.cpp/h<br/>(CDatabaseType)"]
-    I["ind.cpp/h<br/>(CIndex, CIndexSet)"]
+    I["Index.cpp/h<br/>(CIndex, CIndexSet)"]
     F["fil.cpp/h<br/>(CFilter)"]
     IN["interlin.cpp/h<br/>(CLookupProc)"]
     TR["trie.cpp/h<br/>(CDbTrie)"]

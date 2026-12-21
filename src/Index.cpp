@@ -1,8 +1,8 @@
-// ind.cpp  Implementation of index to database records
+// Index.cpp  Implementation of index to database records
 
 #include "stdafx.h"
 #include "toolbox.h"
-#include "ind.h"
+#include "Index.h"
 #include "InterlinearStructure.h"
 #include "xml.h"
 #include "typ.h"

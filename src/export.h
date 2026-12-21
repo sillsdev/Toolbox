@@ -9,7 +9,7 @@
 #include <fstream>
 #include "Change_ostream.h" // For change table stream classes
 
-class CIndex;  // ind.h
+class CIndex;  // Index.h
 class CRecLookEl;
 class CDatabaseType;  // typ.h
 class RtfPageSetup;  // pgs.h

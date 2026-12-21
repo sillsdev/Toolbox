@@ -7,7 +7,7 @@
 #include "mrfset_d.h"  // CSelectFieldsDlg
 #include "pgs.h"  // RtfPageSetup
 #include "pgs_d.h"  // CRtfPageSetupSheet
-#include "ind.h"  // CIndex, CRecLookEl
+#include "Index.h"  // CIndex, CRecLookEl
 #include "set_d.h"  // CSetDlg
 #include "typ.h"  // CDatabaseType
 

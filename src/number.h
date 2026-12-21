@@ -16,7 +16,7 @@ class CRecord;         // crecord.h
 class CField;          // cfield.h
 class CShwView;        // shwview.h
 class CShwDoc;         // shwdoc.h
-class CIndexSet;       // ind.h (added 1999-12-16 by TLB to support field
+class CIndexSet;       // Index.h (added 1999-12-16 by TLB to support field
                        //        deletion via the index)
 
 // ==========================================================================
