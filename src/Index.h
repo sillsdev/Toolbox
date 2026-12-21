@@ -13,6 +13,7 @@ class Object_ostream;  // obstream.h
 class Field_ostream;  // sfstream.h
 class SF_ostream;  // sfstream.h
 class CProgressIndicator;  // progress.h
+class CMChar;
 
 
 // --------------------------------------------------------------------------
@@ -345,6 +346,7 @@ public:
     CNumberedRecElPtr pnrlNext(const CNumberedRecElPtr& pnrlCur) const;
     CNumberedRecElPtr pnrlPrev(const CNumberedRecElPtr& pnrlCur) const;
     
+    bool NewAlphabeticDivider(const CRecLookEl& entry, const CMChar*& previous, Str8& heading) const;
     void WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressIndicator& prg); // 1.4qpb
     void WriteElement(Field_ostream& sfs, CDatabaseType* ptyp, const CRecLookEl* prel) const; // 1.4qpb
 

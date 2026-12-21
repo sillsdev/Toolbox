@@ -372,7 +372,6 @@ void CExportProcessDlg::Filtering(const CFilter* pfil, Str8& sFiltering)
         sFiltering = _("All records [no filter]");
 }
 
-extern void AddSettingsPathIfNone( Str8& sPath ); // 1.4bf Add settings dir path if no dir path 
 
 // --------------------------------------------------------------------------
 
@@ -609,15 +608,9 @@ void CExportProcessRTFDlg::OnSelectFields()
 
 void CExportProcessRTFDlg::OnBrowseCCT()
 {
-    UpdateData(TRUE);  // from dialog controls to object members
-	Str8 sFileFilter = _("Change Table"); // 1.5.0fz 
-	sFileFilter += " (*.cct)|*.cct||"; // 1.5.0fz 
-    Str8 sDirPath;
-//    Str8 sDirPath = m_pexpsetMyOwner->
-//        ptypMyOwner()->ptypsetMyOwner()->sSettingsDirPath();
-
-    if ( CExportProcess::s_bBrowseForFile(_("Browse for a Consistent Changes Table"), NULL, sFileFilter, sDirPath, m_sPathCCT, IDD) )
-	    SetDlgItemText( IDC_Export_edtCCT, swUTF16( m_sPathCCT ) ); // 1.4gj Fix bug (1.4dw) of browse button not updating file path // 1.4qpv
+    UpdateData(TRUE);
+    if (CExportProcess::s_bBrowseForChangeTable(m_sPathCCT, IDD))
+        SetDlgItemText(IDC_Export_edtCCT, swUTF16(m_sPathCCT));
 }
 
 void CExportProcessRTFDlg::OnBrowseDOT()
@@ -854,15 +847,9 @@ void CExportProcessSFDlg::OnSelectFields()
 
 void CExportProcessSFDlg::OnBrowseCCT()
 {
-    UpdateData(TRUE);  // from dialog controls to object members
-	Str8 sFileFilter = _("Change Table"); // 1.5.0fz 
-	sFileFilter += " (*.cct)|*.cct||"; // 1.5.0fz 
-    Str8 sDirPath;
-//    Str8 sDirPath = m_pexpsetMyOwner->
-//        ptypMyOwner()->ptypsetMyOwner()->sSettingsDirPath();
-
-    if ( CExportProcess::s_bBrowseForFile(_("Browse for a Consistent Changes Table"), NULL, sFileFilter, sDirPath, m_sPathCCT, IDD) )
-	    SetDlgItemText( IDC_Export_edtCCT, swUTF16( m_sPathCCT ) ); // 1.4gj // 1.4qpv
+    UpdateData(TRUE);
+    if (CExportProcess::s_bBrowseForChangeTable(m_sPathCCT, IDD))
+        SetDlgItemText(IDC_Export_edtCCT, swUTF16(m_sPathCCT));
 }
 
 void CExportProcessSFDlg::OnBrowseOutputFile()
@@ -1066,15 +1053,9 @@ void CExportProcessXMLDlg::OnSelectFields()
 
 void CExportProcessXMLDlg::OnBrowseCCT()
 {
-    UpdateData(TRUE);  // from dialog controls to object members
-	Str8 sFileFilter = _("Change Table"); // 1.5.0fz 
-	sFileFilter += " (*.cct)|*.cct||"; // 1.5.0fz 
-    Str8 sDirPath;
-//    Str8 sDirPath = m_pexpsetMyOwner->
-//        ptypMyOwner()->ptypsetMyOwner()->sSettingsDirPath();
-
-    if ( CExportProcess::s_bBrowseForFile(_("Browse for a Consistent Changes Table"), NULL, sFileFilter, sDirPath, m_sPathCCT, IDD) )
-	    SetDlgItemText( IDC_Export_edtCCT, swUTF16( m_sPathCCT ) ); // 1.4gj // 1.4qpv
+    UpdateData(TRUE);
+    if (CExportProcess::s_bBrowseForChangeTable(m_sPathCCT, IDD))
+        SetDlgItemText(IDC_Export_edtCCT, swUTF16(m_sPathCCT));
 }
 
 void CExportProcessXMLDlg::OnBrowseStylesheet()

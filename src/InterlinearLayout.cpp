@@ -3,7 +3,60 @@
 #include "InterlinearLayout.h"
 #include "cfield.h"
 #include <numeric>
+#include <algorithm>
 #include <memory>
+
+size_t CInterlinearLine::MorphemeIndex(const CFormattedWord& word, size_t column) const
+{
+    const auto language = word.morphemeSource ? word.morphemeSource->plng() : nullptr;
+    const bool reverse = language && (bool(language->bRightToLeft()) != rightToLeft);
+    return reverse ? word.morphemes.size() - 1 - column : column;
+}
+
+std::vector<CInterlinearRow> InterlinearRows(const CFormattedBundle& words,
+    const CInterlinearLine& line, const CFormattingProfile& profile)
+{
+    // Keep repeated fields distinct, even when they share a marker.
+    std::vector<CInterlinearRow> rows;
+    auto collect = [&](const CFormattedTiers& tiers, bool morpheme) {
+        for (const auto& cell : tiers)
+        {
+            auto field = cell.source.field;
+            if (std::none_of(rows.begin(), rows.end(),
+                [field](const CInterlinearRow& row) { return row.field == field; }))
+                rows.push_back({field, cell.role, morpheme});
+        }
+    };
+    for (size_t i = line.first; i < line.end; ++i)
+    {
+        collect(words[i].tiers, false);
+        for (const auto& morph : words[i].morphemes) collect(morph, true);
+    }
+    if (!profile.tiers.empty())
+    {
+        std::stable_sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) {
+            return profile.TierRank(a.field->pmkr()->sMarker()) <
+                   profile.TierRank(b.field->pmkr()->sMarker());
+        });
+        return rows;
+    }
+    using Order = CFormattingProfile::PosOrder;
+    if (profile.posOrder == Order::Source) return rows;
+
+    // Move only PS rows, preserving their relative order and all other tiers.
+    auto isGloss = [](const CInterlinearRow& row) { return row.role == ExampleRole::Gloss; };
+    auto isPos = [](const CInterlinearRow& row) { return row.role == ExampleRole::PartOfSpeech; };
+    if (std::none_of(rows.begin(), rows.end(), isGloss) ||
+        std::none_of(rows.begin(), rows.end(), isPos)) return rows;
+    std::vector<CInterlinearRow> pos;
+    std::copy_if(rows.begin(), rows.end(), std::back_inserter(pos), isPos);
+    rows.erase(std::remove_if(rows.begin(), rows.end(), isPos), rows.end());
+    auto place = profile.posOrder == Order::AboveGloss
+        ? std::find_if(rows.begin(), rows.end(), isGloss)
+        : std::find_if(rows.rbegin(), rows.rend(), isGloss).base();
+    rows.insert(place, pos.begin(), pos.end());
+    return rows;
+}
 
 namespace {
 int MeasureCellTwips(HDC dc, const CFormattedField& cell)
@@ -104,6 +157,22 @@ std::vector<CInterlinearLine> WrapInterlinear(const CFormattedBundle& words,
         line.width += width;
         line.columns.push_back(std::move(columns));
         line.end = i + 1;
+    }
+    for (auto& line : lines)
+    {
+        const auto rows = InterlinearRows(words, line, profile);
+        const auto& above = words.front().above;
+        // The highest visible field sets the direction of whole words.
+        const auto field = !above.empty() ? above.front().source.field
+            : rows.empty() ? nullptr : rows.front().field;
+        const auto language = field ? field->pmkr()->plng() : nullptr;
+        line.rightToLeft = language && language->bRightToLeft();
+        for (size_t i = line.first; i < line.end; ++i)
+        {
+            auto& columns = line.columns[i - line.first];
+            if (columns.size() > 1 && line.MorphemeIndex(words[i], 0) != 0)
+                std::reverse(columns.begin(), columns.end());
+        }
     }
     return lines;
 }

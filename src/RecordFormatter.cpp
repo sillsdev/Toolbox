@@ -110,7 +110,15 @@ void DecorateExamples(CRecord& record, CFormattedRecord& blocks,
                record.pfldNext(bundles[count - 1].last) == bundles[count].first)
             --count;
         const auto& first = bundles[count];
-        std::get<CFormattedBundle>(blocks[first.block]).front().numberPlaceholder = profile.numberPlaceholder;
+        for (size_t i = count; i < bundles.size() && bundles[i].block <= last.block; ++i)
+        {
+            auto& words = std::get<CFormattedBundle>(blocks[bundles[i].block]);
+            if (!words.empty())
+            {
+                words.front().numberPlaceholder = profile.numberPlaceholder;
+                break;
+            }
+        }
         const CField* previous = last.last;
         size_t after = last.block + 1;
         for (; after < blocks.size(); ++after)
@@ -130,19 +138,14 @@ void DecorateExamples(CRecord& record, CFormattedRecord& blocks,
         if (!ref || !ref->IsComplete() || !HasRole(*ref, profile.reference) ||
             !LeadsInto(record, ref->source.field, first.first, profile, excluded))
             continue;
-        if (profile.referencePosition == Profile::Reference::Omit)
-            blocks.erase(position);
-        else
+        ref->role = ExampleRole::Reference;
+        if (profile.parenthesizeReference)
         {
-            ref->role = ExampleRole::Reference;
-            if (profile.parenthesizeReference)
-            {
-                ref->prefix = "(";
-                ref->suffix = ")";
-            }
-            if (profile.referencePosition == Profile::Reference::AfterTranslation && after > last.block + 1)
-                std::rotate(position, position + 1, blocks.begin() + after);
+            ref->prefix = "(";
+            ref->suffix = ")";
         }
+        if (profile.referencePosition == Profile::Reference::AfterTranslation && after > last.block + 1)
+            std::rotate(position, position + 1, blocks.begin() + after);
     }
 }
 }
@@ -261,20 +264,24 @@ bool ReadLines(CRecord& record, CField* first, const CMarker* parse, CInterlinea
 }
 
 CFormattedBundle Align(const CInterlinearBundle& bundle, const CFormattedTiers& fields,
-                       const Profile& profile)
+                       const Profile& profile, const CMarker* morphemeSource)
 {
     std::unordered_map<const CField*, TierCursor> visible;
-    const CFormattedField* original = nullptr;
+    CFormattedTiers above;
     for (const auto& field : fields)
     {
         if (!field.IsComplete())
             return {};
-        if (profile.separateText && HasRole(field, profile.text) && !original)
-            original = &field;
+        const auto tier = profile.FindTier(field.source.field->pmkr()->sMarker());
+        if (tier ? tier->above : profile.separateText && HasRole(field, profile.text))
+        {
+            above.push_back(field);
+            above.back().normalizeSpacing = true;
+        }
         else
             visible.emplace(field.source.field, TierCursor{&field});
     }
-    if (visible.empty()) return {};
+    if (visible.empty() && above.empty()) return {};
     auto append = [&](const CInterlinearTiers& spans, CFormattedTiers& cells) {
         for (const auto& span : spans)
         {
@@ -289,13 +296,28 @@ CFormattedBundle Align(const CInterlinearBundle& bundle, const CFormattedTiers& 
     for (const auto& word : bundle.words)
     {
         auto& output = result.emplace_back();
+        output.morphemeSource = morphemeSource;
         if (!append(word.tiers, output.tiers))
             return {};
+        // Keep the original spans for selection and XML. In a merged word,
+        // separate otherwise adjacent labels without doubling affix boundaries.
+        std::unordered_map<const CField*, char> endings;
         for (const auto& morph : word.morphemes)
         {
             CFormattedTiers cells;
             if (!append(morph, cells))
                 return {};
+            if (!profile.alignMorphemes && word.morphemes.size() > 1)
+                for (auto& cell : cells)
+                {
+                    auto runs = cell.DisplayRuns();
+                    if (runs.empty()) continue;
+                    auto& previous = endings[cell.source.field];
+                    char first = runs.front().text.front();
+                    if (previous && previous != '-' && previous != '=' && first != '-' && first != '=')
+                        cell.prefix = "-";
+                    previous = runs.back().text.back();
+                }
             if (!cells.empty())
                 output.morphemes.push_back(std::move(cells));
         }
@@ -303,19 +325,16 @@ CFormattedBundle Align(const CInterlinearBundle& bundle, const CFormattedTiers& 
     for (const auto& tier : visible)
         if (tier.second.offset != tier.second.field->source.end)
             return {};
-    if (original && !result.empty())
-    {
-        result.front().above.push_back(*original);
-        result.front().above.front().normalizeSpacing = true;
-    }
+    if (!result.empty()) result.front().above = std::move(above);
     return result;
 }
 }
 
 CRecordFormatter::CRecordFormatter(CInterlinearProcList* processes, const CMarkerSubSet* included,
                                    const CFormattingProfile& settings)
-    : profile(settings), parse(CInterlinearBundleReader::ParseMarker(processes)), included(included)
+    : profile(settings), included(included)
 {
+    parse = CInterlinearBundleReader::ParseMarker(processes, &parseSource);
 }
 
 CFormattedRecord CRecordFormatter::Format(CRecord& record) const
@@ -340,14 +359,22 @@ CFormattedRecord CRecordFormatter::Read(CRecord& record, const CRecPos* begin, c
     bool selecting = !begin;
     // Only the enclosing bundle can supply context before the selection.
     auto first = begin ? begin->rpsFirstInBundle().pfld : record.pfldFirst();
+    auto breakdown = parse;
+    // Without a parse process, separate columns can use the configured
+    // morpheme breaks field as their source of boundaries and direction.
+    if (!breakdown && profile.alignMorphemes && first && !profile.breakdown.IsEmpty())
+        if (auto markers = first->pmkr()->pmkrsetMyOwner())
+            breakdown = markers->pmkrSearch(profile.breakdown);
+    const auto morphemeSource = parseSource && parseSource->plng() ? parseSource : breakdown;
     for (auto field = first; field; )
     {
         auto startField = field;
         CInterlinearBundle bundle;
-        bool aligned = CInterlinearBundleReader::TryRead(CRecPos(0, field, &record), parse, bundle);
+        bool aligned = CInterlinearBundleReader::TryRead(CRecPos(0, field, &record), breakdown, bundle);
         const auto last = aligned ? bundle.last : field;
         CFormattedTiers fields;
         bool finished = false;
+        bool hiddenTier = false;
         for (;;)
         {
             if (begin && field == begin->pfld)
@@ -364,12 +391,14 @@ CFormattedRecord CRecordFormatter::Read(CRecord& record, const CRecPos* begin, c
                     auto styled = FormatField({field, left, right});
                     const bool tier = aligned && styled.IsComplete();
                     if (tier) styled.role = TierRole(styled, profile);
-                    const bool hidden = (profile.hideText && styled.role == ExampleRole::Text) ||
-                        (profile.hidePartOfSpeech && styled.role == ExampleRole::PartOfSpeech);
+                    const auto& marker = field->pmkr()->sMarker();
+                    const auto saved = tier ? profile.FindTier(marker) : nullptr;
+                    const auto options = saved ? *saved : profile.DefaultTier(marker);
+                    const bool hidden = tier && !options.included;
+                    hiddenTier |= hidden;
                     if (!hidden)
                     {
-                        styled.italic = (profile.italicText && styled.role == ExampleRole::Text) ||
-                            (profile.italicBreakdown && styled.role == ExampleRole::Breakdown);
+                        styled.italic = tier && options.italic;
                         fields.push_back(std::move(styled));
                     }
                 }
@@ -379,11 +408,24 @@ CFormattedRecord CRecordFormatter::Read(CRecord& record, const CRecPos* begin, c
             field = record.pfldNext(field);
         }
 
+        // Reorder only the displayed fields. Parse spans still refer to
+        // the original bundle, even if its first tier is hidden or moved.
+        if (aligned && !profile.tiers.empty())
+            std::stable_sort(fields.begin(), fields.end(), [&](const auto& a, const auto& b) {
+                return profile.TierRank(a.source.field->pmkr()->sMarker()) <
+                       profile.TierRank(b.source.field->pmkr()->sMarker());
+            });
         CFormattedBundle table;
         std::vector<size_t> breaks;
-        if (aligned && !fields.empty() && ReadLines(record, startField, parse, bundle, breaks))
-            table = Align(bundle, fields, profile);
-        if (!table.empty())
+        if (aligned && !fields.empty() && ReadLines(record, startField, breakdown, bundle, breaks))
+            table = Align(bundle, fields, profile, morphemeSource);
+        // Even an entirely hidden example anchors its reference and translations.
+        if (fields.empty() && hiddenTier)
+        {
+            bundles.push_back({result.size(), bundle.first, bundle.last});
+            result.emplace_back(CFormattedBundle{});
+        }
+        else if (!table.empty())
         {
             if (!profile.joinLines)
                 for (size_t index : breaks) table[index].breakBefore = true;
@@ -399,6 +441,10 @@ CFormattedRecord CRecordFormatter::Read(CRecord& record, const CRecPos* begin, c
         field = record.pfldNext(last);
     }
     DecorateExamples(record, result, bundles, profile, excluded);
+    result.erase(std::remove_if(result.begin(), result.end(), [](const CFormattedBlock& block) {
+        auto words = std::get_if<CFormattedBundle>(&block);
+        return words && words->empty();
+    }), result.end());
     return result;
 }
 

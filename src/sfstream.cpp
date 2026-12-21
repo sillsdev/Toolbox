@@ -365,6 +365,14 @@ void SF_istream::GetNextLine()
 // puts a line in m_pszNextLineBuf from the iostream
 {
     m_pszNextLine = m_pszNextLineBuf + m_maxlenInsertion;
+    // istream::get sets failbit if the next character is the delimiter.
+    // A blank line is valid Standard Format, particularly between records.
+    if (m_ios.peek() == '\n')
+    {
+        *m_pszNextLine = '\0';
+        (void)m_ios.get();
+        return;
+    }
     m_ios.get(m_pszNextLine, s_maxlenLine);
     
     if ( m_ios.peek() == '\n' )

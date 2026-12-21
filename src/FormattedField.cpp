@@ -115,7 +115,7 @@ std::vector<CDisplayRun> CFormattedField::DisplayRuns() const
     size_t offset = 0;
     bool closeInserted = false;
     bool space = false;
-    bool boundary = false;
+    bool boundary = prefix == "-" || prefix == "=";
     for (const auto& run : runs)
     {
         const char* data = run.source.field->sContents();

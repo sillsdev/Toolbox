@@ -18,6 +18,8 @@ class CFilter;  // fil.h
 
 class CFilterUpdate;  // fil.h
 
+void AddSettingsPathIfNone(Str8& path);
+
 // ==========================================================================
 
 // Abstract base class for deriving export processes
@@ -76,6 +78,10 @@ public:
 
     static BOOL s_bExportedFileDlg(const char* pszDefaultExt, BOOL bOverwritePrompt, const char* pszFileFilter, int* piFilterIndex, Str8& sPath);
     static BOOL s_bBrowseForFile(const char* pszTitle, const char* pszDefaultExt, const char* pszFilter, const Str8& sDirPath, Str8& sFilePath, UINT idHelp = 0); // 1.4ap Bring export process titles in from resource file // 1.4ar Bring export filters in from resource file
+
+    static BOOL s_bBrowseForChangeTable(Str8& path, UINT idHelp = 0);
+    static BOOL s_bChooseExportFile(const char* defaultExt, const char* fileFilter,
+                                    BOOL overwrite, Str8& path, BOOL retainInvalidPath = FALSE);
 
 protected:
     BOOL bCheckConsistency(CIndex* pindCur);

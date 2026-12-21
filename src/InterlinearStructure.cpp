@@ -4,12 +4,17 @@
 #include "crecpos.h"
 #include "interlin.h"
 
-const CMarker* CInterlinearBundleReader::ParseMarker(CInterlinearProcList* processes)
+const CMarker* CInterlinearBundleReader::ParseMarker(CInterlinearProcList* processes,
+                                                     const CMarker** source)
 {
+    if (source) *source = nullptr;
     if (processes)
         for (auto p = processes->pintprcFirst(); p; p = processes->pintprcNext(p))
             if (p->bParseProc())
+            {
+                if (source) *source = p->pmkrFrom();
                 return p->pmkrTo();
+            }
     return nullptr;
 }
 

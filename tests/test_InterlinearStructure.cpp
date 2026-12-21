@@ -141,6 +141,14 @@ TEST_CASE_FIXTURE(Example, "Interlinear spans retain UTF-8 bytes and an empty gl
 }
 
 namespace {
+// The console runner has no WinMain. Initialize MFC once even when
+// multiple dialog tests run in the same process or in a different order.
+bool InitializeDialogResources()
+{
+    static const BOOL ready = AfxWinInit(GetModuleHandle(nullptr), nullptr, GetCommandLine(), SW_HIDE);
+    return ready != FALSE;
+}
+
 struct DictionaryProject
 {
     CMainFrame frame;
@@ -305,7 +313,7 @@ TEST_CASE_FIXTURE(DictionaryProject, "Dictionary XML exports complete records wi
 }
 
 
-TEST_CASE_FIXTURE(DictionaryProject, "Formatting profiles survive reopening a database type")
+TEST_CASE_FIXTURE(DictionaryProject, "DOCX formatting settings survive reopening a database type")
 {
     const auto path = folder / "Print.prj";
     std::ofstream(path) << "\\+ShProjectSettings\n\\AutoWrap\n\\-ShProjectSettings\n";
@@ -313,12 +321,14 @@ TEST_CASE_FIXTURE(DictionaryProject, "Formatting profiles survive reopening a da
     REQUIRE(CProject::s_bConstruct(path.u8string().c_str(), TRUE, "1.2.3", &project));
     auto type = project->ptypset()->ptypNew("Print", "entry");
     auto profile = CFormattingProfile::PaperExample();
-    profile.name = "Notes";
     profile.breakdown = "pieces";
     profile.translation = "english";
     profile.wordGapTwips = 90;
-    REQUIRE(type->SaveFormattingProfile(profile));
-    type->pexpset()->Add(new CDocxExport("Print document", type->pexpset()));
+    auto process = new CDocxExport("Print document", type->pexpset());
+    type->pexpset()->Add(process);
+    process->SetSettings(profile, 8640);
+    type->pexpset()->Add(new CDocxExport("Another document", type->pexpset()));
+    process->SelectForClipboard();
     REQUIRE(type->bWriteProperties((folder / "Print.typ").u8string().c_str(), TRUE));
     CShwApp_Test::ResetProject(app);
     REQUIRE(CProject::s_bConstruct(path.u8string().c_str(), TRUE, "1.2.3", &project));
@@ -327,15 +337,74 @@ TEST_CASE_FIXTURE(DictionaryProject, "Formatting profiles survive reopening a da
     REQUIRE(proxy);
     auto restored = proxy->ptyp(notes);
     REQUIRE(restored);
-    REQUIRE(restored->FormattingProfiles().Custom().size() == 1);
     auto docx = restored->pexpset()->pexpSearch("Print document");
     REQUIRE(docx);
     CHECK(std::string(docx->pszType()) == "DOCX");
-    auto saved = restored->FormattingProfiles().Get("Notes");
+    auto selected = CDocxExport::ClipboardProcess(*restored->pexpset());
+    REQUIRE(selected == docx);
+    CHECK(selected->IsClipboard());
+    CHECK(selected->Width() == 8640);
+    auto other = static_cast<CDocxExport*>(restored->pexpset()->pexpSearch("Another document"));
+    REQUIRE(other);
+    CHECK_FALSE(other->IsClipboard());
+    CHECK(other->Settings().breakdown == "mb");
+    auto saved = selected->Settings();
     CHECK(saved.breakdown == "pieces");
     CHECK(saved.translation == "english");
     CHECK(saved.wordGapTwips == 90);
     CHECK(saved.numberPlaceholder);
+}
+
+
+TEST_CASE_FIXTURE(DictionaryProject, "Formatting settings infer roles from interlinear processes and field names")
+{
+    const auto path = folder / "Roles.prj";
+    std::ofstream(path) << "\\+ShProjectSettings\n\\AutoWrap\n\\-ShProjectSettings\n";
+    auto& project = CShwApp_Test::Project(app);
+    REQUIRE(CProject::s_bConstruct(path.u8string().c_str(), TRUE, "1.2.3", &project));
+    auto type = project->ptypset()->ptypNew("Roles", "entry");
+    auto markers = type->pmkrset();
+    auto text = markers->pmkrSearch_AddIfNew("line", type->pmkrRecord(), "Original Text");
+    auto parts = markers->pmkrSearch_AddIfNew("pieces", text, "Morphemes");
+    auto gloss = markers->pmkrSearch_AddIfNew("meaning", text, "Morpheme Glosses");
+    auto pos = markers->pmkrSearch_AddIfNew("class", text, "Part-of-Speech");
+    auto ordinary = markers->pmkrSearch_AddIfNew("mb", type->pmkrRecord(), "Ordinary field");
+    markers->pmkrSearch_AddIfNew("exampleid", type->pmkrRecord(), "Example Reference");
+    markers->pmkrSearch_AddIfNew("sentence", text, "Free Translation");
+    auto processes = type->pintprclst();
+    for (auto target : {parts, gloss, pos})
+    {
+        auto lookup = new CLookupProc(processes, FALSE);
+        lookup->SetMarkers(text, target);
+        processes->Add(lookup);
+    }
+    markers->SetInterlinear(processes);
+    CHECK_FALSE(ordinary->bInterlinear());
+    CFormattingProfile settings;
+    settings.InferDefaultRoles(*type);
+    CHECK(settings.text == "line");
+    CHECK(settings.breakdown == "pieces");
+    CHECK(settings.gloss == "meaning");
+    CHECK(settings.partOfSpeech == "class");
+    CHECK(settings.reference == "exampleid");
+    CHECK(settings.translation == "sentence");
+
+    // The parse process also identifies fields with names that convey no role.
+    auto parseSource = markers->pmkrSearch_AddIfNew("source", text, "A");
+    auto parseTarget = markers->pmkrSearch_AddIfNew("target", text, "B");
+    auto parser = new CLookupProc(processes, TRUE);
+    parser->SetMarkers(parseSource, parseTarget);
+    processes->Add(parser);
+    CFormattingProfile parsed;
+    parsed.InferDefaultRoles(*type);
+    CHECK(parsed.text == "source");
+    CHECK(parsed.breakdown == "target");
+    settings.gloss.Empty();
+    settings.InferDefaultRoles(*type);
+    CHECK(settings.text == "line");
+    CHECK(settings.breakdown == "pieces");
+    CHECK(settings.gloss.IsEmpty());
+    CHECK(settings.partOfSpeech == "class");
 }
 
 
@@ -346,42 +415,167 @@ TEST_CASE_FIXTURE(DictionaryProject, "Formatting settings dialog saves variation
     auto& project = CShwApp_Test::Project(app);
     REQUIRE(CProject::s_bConstruct(path.u8string().c_str(), TRUE, "1.2.3", &project));
     auto type = project->ptypset()->ptypNew("Profiles", "entry");
-    // Console tests have no WinMain to set up MFC resource handles.
-    REQUIRE(AfxWinInit(GetModuleHandle(nullptr), nullptr, GetCommandLine(), SW_HIDE));
+    auto processes = type->pintprclst();
+    auto text = type->pmkrset()->pmkrSearch_AddIfNew("tx");
+    for (auto tag : {"roman", "mb", "ge", "ps", "wge", "ipa", "tone"})
+    {
+        auto lookup = new CLookupProc(processes, std::string(tag) == "mb");
+        lookup->SetMarkers(text, type->pmkrset()->pmkrSearch_AddIfNew(tag));
+        processes->Add(lookup);
+    }
+    type->pmkrset()->pmkrSearch_AddIfNew("note");
+    type->pmkrset()->pmkrSearch_AddIfNew("ref");
+    type->pmkrset()->pmkrSearch_AddIfNew("ft");
+    type->pmkrset()->SetInterlinear(processes);
+    REQUIRE(InitializeDialogResources());
+    auto complete = new CDocxExport("Complete text", type->pexpset());
+    auto article = new CDocxExport("Article", type->pexpset());
+    type->pexpset()->Add(complete);
+    type->pexpset()->Add(article);
+    article->SetSettings(CFormattingProfile::PaperExample(), 9360);
+    complete->SelectForClipboard();
     FormattingDialog settings(*type, &frame, nullptr);
     REQUIRE(settings.Create(IDD_FORMATTED_SETTINGS, &frame));
     CHECK_FALSE(settings.IsWindowVisible());
-    auto list = static_cast<CComboBox*>(settings.GetDlgItem(IDC_FMT_PROFILE));
+    auto tiers = static_cast<CListCtrl*>(settings.GetDlgItem(IDC_FMT_TIERS));
+    REQUIRE(tiers->GetItemCount() > 8);
+    CHECK(tiers->GetItemText(1, 0) == _T("roman"));
+    CHECK(tiers->GetItemText(0, 3) == _T("Text"));
+    CHECK(tiers->GetItemText(2, 3) == _T("Morpheme Breaks"));
+    CHECK(tiers->GetItemText(4, 3) == _T("Part of Speech"));
+    CHECK_FALSE(tiers->GetItemText(1, 2).IsEmpty());
+    auto list = static_cast<CComboBox*>(settings.GetDlgItem(IDC_FMT_PROCESS));
     REQUIRE(list->GetCount() == 2);
-    list->SetCurSel(1);
-    settings.SendMessage(WM_COMMAND, MAKEWPARAM(IDC_FMT_PROFILE, CBN_SELCHANGE),
+    list->SetCurSel(list->FindStringExact(-1, _T("Article")));
+    settings.SendMessage(WM_COMMAND, MAKEWPARAM(IDC_FMT_PROCESS, CBN_SELCHANGE),
                          reinterpret_cast<LPARAM>(list->GetSafeHwnd()));
     CHECK(settings.IsDlgButtonChecked(IDC_FMT_NUMBER) == BST_CHECKED);
-    settings.SetDlgItemText(IDC_FMT_NAME, _T("Article"));
+    LVFINDINFO findExampleField{};
+    findExampleField.flags = LVFI_STRING;
+    findExampleField.psz = _T("ref");
+    const int referenceRow = tiers->FindItem(&findExampleField);
+    REQUIRE(referenceRow >= 8);
+    CHECK(tiers->GetItemText(referenceRow, 3) == _T("Reference"));
+    CHECK_FALSE(tiers->GetCheck(referenceRow));
+    tiers->SetItemState(referenceRow, LVIS_SELECTED, LVIS_SELECTED);
+    auto exampleRole = static_cast<CComboBox*>(settings.GetDlgItem(IDC_FMT_ROLE));
+    CHECK(exampleRole->GetCurSel() == exampleRole->FindStringExact(-1, _T("Reference")));
+    CHECK_FALSE(settings.GetDlgItem(IDC_FMT_REFPLACE)->IsWindowEnabled());
+    tiers->SetCheck(referenceRow, TRUE);
+    CHECK(settings.GetDlgItem(IDC_FMT_REFPLACE)->IsWindowEnabled());
+    tiers->SetCheck(referenceRow, FALSE);
+    CHECK_FALSE(settings.GetDlgItem(IDC_FMT_REFPLACE)->IsWindowEnabled());
+    findExampleField.psz = _T("ft");
+    const int translationRow = tiers->FindItem(&findExampleField);
+    REQUIRE(translationRow >= 8);
+    CHECK(tiers->GetItemText(translationRow, 3) == _T("Free translation"));
+    CHECK(tiers->GetCheck(translationRow));
+    tiers->SetItemState(translationRow, LVIS_SELECTED, LVIS_SELECTED);
+    CHECK(exampleRole->GetCurSel() == exampleRole->FindStringExact(-1, _T("Free translation")));
+    CHECK(settings.GetDlgItem(IDC_FMT_QUOTES)->IsWindowEnabled());
+    tiers->SetCheck(translationRow, FALSE);
+    CHECK_FALSE(settings.GetDlgItem(IDC_FMT_QUOTES)->IsWindowEnabled());
+    tiers->SetCheck(translationRow, TRUE);
+    CHECK(settings.GetDlgItem(IDC_FMT_QUOTES)->IsWindowEnabled());
+    CHECK_FALSE(tiers->GetCheck(0));
+    CHECK_FALSE(tiers->GetCheck(4));
+    CHECK(tiers->GetCheck(2));
+    LVFINDINFO findNote{};
+    findNote.flags = LVFI_STRING;
+    findNote.psz = _T("note");
+    int noteRow = tiers->FindItem(&findNote);
+    REQUIRE(noteRow >= 8);
+    CHECK(tiers->GetItemText(noteRow, 3) == _T("Other"));
+    CHECK(tiers->GetCheck(noteRow));
+    tiers->SetCheck(noteRow, FALSE);
+    tiers->SetItemState(noteRow, LVIS_SELECTED, LVIS_SELECTED);
+    CHECK(settings.GetDlgItem(IDC_FMT_ROLE)->IsWindowEnabled());
+    auto roleChoice = static_cast<CComboBox*>(settings.GetDlgItem(IDC_FMT_ROLE));
+    CHECK(roleChoice->GetCount() == 3);
+    CHECK(roleChoice->GetCurSel() == 0);
+    CHECK_FALSE(settings.GetDlgItem(IDC_FMT_UP)->IsWindowEnabled());
+    tiers->SetCheck(4, TRUE);
+    tiers->SetCheck(2, FALSE);
+    tiers->SetItemState(4, LVIS_SELECTED, LVIS_SELECTED);
+    settings.GetDlgItem(IDC_FMT_UP)->SendMessage(BM_CLICK);
+    CHECK(tiers->GetItemText(3, 0) == _T("ps"));
+    settings.GetDlgItem(IDC_FMT_ITALIC)->SendMessage(BM_CLICK);
+    settings.GetDlgItem(IDC_FMT_MORPHS)->SendMessage(CB_SETCURSEL, 1);
     settings.SetDlgItemText(IDC_FMT_WIDTH, _T("5"));
     settings.CheckDlgButton(IDC_FMT_ATTRIB, BST_CHECKED);
     REQUIRE(settings.SaveSettings());
     settings.DestroyWindow();
-    CHECK(type->FormattingProfiles().ClipboardWidth() == 7200);
-    CHECK(type->FormattingProfiles().ClipboardName() == "Article");
-    CHECK(type->FormattingProfiles().Get("Article").trailingAttribution);
-    CHECK_FALSE(type->FormattingProfiles().Get("Paper example").trailingAttribution);
+    CHECK(article->Width() == 7200);
+    CHECK(CDocxExport::ClipboardProcess(*type->pexpset()) == article);
+    CHECK(article->Settings().trailingAttribution);
+    CHECK(article->Settings().excludedMarkers == "ref note");
+    CHECK_FALSE(complete->Settings().trailingAttribution);
 
     FormattingDialog reopened(*type, &frame, nullptr);
     REQUIRE(reopened.Create(IDD_FORMATTED_SETTINGS, &frame));
     CHECK(reopened.IsDlgButtonChecked(IDC_FMT_ATTRIB) == BST_CHECKED);
-    reopened.SetDlgItemText(IDC_FMT_NAME, _T("Discarded"));
+    tiers = static_cast<CListCtrl*>(reopened.GetDlgItem(IDC_FMT_TIERS));
+    REQUIRE(tiers->GetItemCount() > 8);
+    CHECK(tiers->GetItemText(3, 0) == _T("ps"));
+    noteRow = tiers->FindItem(&findNote);
+    REQUIRE(noteRow >= 8);
+    CHECK_FALSE(tiers->GetCheck(noteRow));
+    CHECK(tiers->GetCheck(3));
+    CHECK_FALSE(tiers->GetCheck(2));
+    tiers->SetItemState(3, LVIS_SELECTED, LVIS_SELECTED);
+    CHECK(reopened.IsDlgButtonChecked(IDC_FMT_ITALIC) == BST_CHECKED);
+    reopened.GetDlgItem(IDC_FMT_DOWN)->SendMessage(BM_CLICK);
+    CHECK(tiers->GetItemText(4, 0) == _T("ps"));
+    CHECK(reopened.GetDlgItem(IDC_FMT_MORPHS)->SendMessage(CB_GETCURSEL) == 1);
+    reopened.SetDlgItemText(IDC_FMT_WIDTH, _T("4"));
     reopened.DestroyWindow();
-    CHECK(type->FormattingProfiles().Custom().size() == 1);
+    CHECK(article->Width() == 7200);
+    CHECK(article->Settings().TierRank("ps") == 3);
     Str8 exportName("Complete text");
-    FormattingDialog exportSettings(*type, &frame, &exportName);
+    auto exportOptions = complete->Settings();
+    int exportWidth = complete->Width();
+    FormattingDialog exportSettings(*type, &frame, &exportOptions, &exportWidth, &exportName);
     REQUIRE(exportSettings.Create(IDD_FORMATTED_SETTINGS, &frame));
-    CHECK_FALSE(exportSettings.GetDlgItem(IDC_FMT_WIDTH)->IsWindowEnabled());
-    exportSettings.SetDlgItemText(IDC_FMT_NAME, _T("Book"));
+    CHECK(exportSettings.GetDlgItem(IDC_FMT_WIDTH)->IsWindowEnabled());
+    CHECK_FALSE(exportSettings.GetDlgItem(IDC_FMT_PROCESS)->IsWindowEnabled());
+    auto allFields = static_cast<CListCtrl*>(exportSettings.GetDlgItem(IDC_FMT_TIERS));
+    exportSettings.GetDlgItem(IDC_FMT_EXCLUDE_ALL)->SendMessage(BM_CLICK);
+    for (int row = 0; row < allFields->GetItemCount(); ++row)
+        CHECK_FALSE(allFields->GetCheck(row));
+    exportSettings.GetDlgItem(IDC_FMT_INCLUDE_ALL)->SendMessage(BM_CLICK);
+    for (int row = 0; row < allFields->GetItemCount(); ++row)
+        CHECK(allFields->GetCheck(row));
+    auto newRole = static_cast<CComboBox*>(exportSettings.GetDlgItem(IDC_FMT_ROLE));
+    auto assignRole = [&](const wchar_t* marker, LPCTSTR role) {
+        LVFINDINFO find{};
+        find.flags = LVFI_STRING;
+        find.psz = marker;
+        int row = allFields->FindItem(&find);
+        REQUIRE(row >= 8);
+        allFields->SetItemState(row, LVIS_SELECTED, LVIS_SELECTED);
+        int choice = newRole->FindStringExact(-1, role);
+        REQUIRE(choice >= 0);
+        newRole->SetCurSel(choice);
+        exportSettings.SendMessage(WM_COMMAND, MAKEWPARAM(IDC_FMT_ROLE, CBN_SELCHANGE),
+                                  reinterpret_cast<LPARAM>(newRole->GetSafeHwnd()));
+        CHECK(allFields->GetItemText(row, 3) == role);
+    };
+    assignRole(_T("note"), _T("Reference"));
+    CHECK(allFields->GetItemText(referenceRow, 3) == _T("Other"));
+    assignRole(_T("ref"), _T("Free translation"));
+    CHECK(allFields->GetItemText(translationRow, 3) == _T("Other"));
+    exportSettings.CheckDlgButton(IDC_FMT_ATTRIB, BST_CHECKED);
+    exportSettings.SetDlgItemText(IDC_FMT_WIDTH, _T("4.5"));
     REQUIRE(exportSettings.SaveSettings());
     exportSettings.DestroyWindow();
-    CHECK(exportName == "Book");
-    CHECK(type->FormattingProfiles().ClipboardName() == "Article");
+    CHECK(exportOptions.trailingAttribution);
+    CHECK(exportOptions.reference == "note");
+    CHECK(exportOptions.translation == "ref");
+    CHECK(exportOptions.excludedMarkers.IsEmpty());
+    CHECK(exportWidth == 6480);
+    CHECK(complete->Width() == 9360);
+    CHECK_FALSE(complete->Settings().trailingAttribution);
+    CHECK(CDocxExport::ClipboardProcess(*type->pexpset()) == article);
 }
 
 
@@ -421,6 +615,10 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export respects scope, index order an
     auto type = project->ptypset()->ptypNew("Weather", "head");
     auto key = type->pmkrset()->pmkrSearch_AddIfNew("sort");
     CIndexSet indices(type, 80, FALSE);
+    // Add all records in their intended file order before constructing the sorted window.
+    auto another = new CRecord(new CField(type->pmkrRecord(), "cave"));
+    another->Add(new CField(key, "delta"));
+    indices.AddRecord(another);
     auto a = new CRecord(new CField(type->pmkrRecord(), "cloud"));
     a->Add(new CField(key, "zulu"));
     indices.AddRecord(a);
@@ -433,7 +631,7 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export respects scope, index order an
     indices.AddRecord(c);
     CMarkerRefList secondary;
     CIndexPtr window = indices.pindFind_AddIfNew(key, key->plng()->psrtDefault(), &secondary, 100, FALSE);
-    REQUIRE(window->lNumRecEls() == 3);
+    REQUIRE(window->lNumRecEls() == 4);
     REQUIRE(window->prelFirst()->prec() == b);
     const auto database = folder / "weather.txt";
     const auto output = folder / L"sample-\u00e9.docx";
@@ -455,6 +653,7 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export respects scope, index order an
     CHECK(ordered.find("snow") < ordered.find("wind"));
     REQUIRE(save(Scope::Database));
     auto all = ReadDocxXml(output);
+    CHECK(all.find("cave") < all.find("cloud"));
     CHECK(all.find("cloud") < all.find("snow"));
     CHECK(all.find("wind") != std::string::npos);
     CHECK_FALSE(process.Save(window, nullptr, Scope::Record, database.c_str(), output.c_str()));
@@ -466,6 +665,76 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export respects scope, index order an
     CHECK(ReadDocxXml(output) == all);
     for (auto& file : fs::directory_iterator(folder))
         CHECK(file.path().extension() != ".tmp");
+
+    const auto table = folder / "Weather.cct";
+    std::ofstream(table) << "begin >\n'snow' > 'SNOW-CC'\n"
+                            "'sort' > 'changedfield'\n";
+    auto loadProcess = [&](const fs::path& cct, bool dividers = false) {
+        std::string properties = "\\+expDocx With CC\n";
+        if (!cct.empty()) properties += "\\cctFile " + cct.u8string() + "\n";
+        if (dividers) properties += "\\AddAlphDiv\n";
+        std::istringstream options(properties + "\\-expDocx\n");
+        CNoteList notes;
+        Object_istream input(options, notes);
+        CExportProcess* loaded = nullptr;
+        REQUIRE(CDocxExport::Read(input, type->pexpset(), &loaded));
+        return std::unique_ptr<CDocxExport>(static_cast<CDocxExport*>(loaded));
+    };
+    auto changed = loadProcess(table);
+    CFormattingProfile settings;
+    settings.excludedMarkers = "sort";
+    changed->SetSettings(settings, 9360);
+    REQUIRE(changed->Save(window, window->prelFirst(), Scope::Window, database.c_str(), output.c_str()));
+    const auto ccOutput = ReadDocxXml(output);
+    CHECK(ccOutput.find("SNOW-CC") != std::string::npos);
+    CHECK(ccOutput.find("alpha") != std::string::npos);
+    CHECK(ccOutput.find("SNOW-CC") < ccOutput.find("wind"));
+    CHECK(ccOutput.find("wind") < ccOutput.find("cloud"));
+    CHECK(type->pmkrset()->pmkrSearch("changedfield") == nullptr);
+    CHECK(b->pfldFirst()->sContents() == "snow");
+    CHECK(b->pfldLast()->pmkr() == key);
+    REQUIRE(changed->Save(window, window->prelFirst(), Scope::Record, database.c_str(), output.c_str()));
+    const auto singleCC = ReadDocxXml(output);
+    CHECK(singleCC.find("SNOW-CC") != std::string::npos);
+    CHECK(singleCC.find("cloud") == std::string::npos);
+    auto missing = loadProcess(folder / "Missing.cct");
+    Str8 error;
+    CHECK_FALSE(missing->Save(window, window->prelFirst(), Scope::Record, database.c_str(), output.c_str(), &error));
+    CHECK_FALSE(error.IsEmpty());
+    CHECK(ReadDocxXml(output) == singleCC);
+
+    auto headings = loadProcess(fs::path(), true);
+    REQUIRE(headings->Save(window, window->prelFirst(), Scope::Database, database.c_str(), output.c_str()));
+    auto divided = ReadDocxXml(output);
+    const std::string dividerStyle = "<w:pStyle w:val=\"AlphabeticDivider\"/>";
+    auto firstHeading = divided.find(dividerStyle);
+    REQUIRE(firstHeading != std::string::npos);
+    CHECK(firstHeading < divided.find("cave"));
+    const auto secondHeading = divided.find(dividerStyle, firstHeading + 1);
+    REQUIRE(secondHeading != std::string::npos);
+    CHECK(divided.find("cloud") < secondHeading);
+    CHECK(secondHeading < divided.find("snow"));
+    const auto thirdHeading = divided.find(dividerStyle, secondHeading + 1);
+    REQUIRE(thirdHeading != std::string::npos);
+    CHECK(thirdHeading < divided.find("wind"));
+    CHECK(divided.find(dividerStyle, thirdHeading + 1) == std::string::npos);
+    CHECK(ReadDocxXml(output, L"/word/styles.xml").find("Alphabetic Divider") != std::string::npos);
+    REQUIRE(headings->Save(window, window->prelFirst(), Scope::Record, database.c_str(), output.c_str()));
+    CHECK(ReadDocxXml(output).find(dividerStyle) == std::string::npos);
+
+    auto ccHeadings = loadProcess(table, true);
+    REQUIRE(ccHeadings->Save(window, window->prelFirst(), Scope::Database, database.c_str(), output.c_str()));
+    auto ccDivided = ReadDocxXml(output);
+    CHECK(ccDivided.find(dividerStyle) < ccDivided.find("cave"));
+    CHECK(ccDivided.find("SNOW-CC") != std::string::npos);
+    const auto snowHeading = ccDivided.find(dividerStyle, ccDivided.find("cloud"));
+    REQUIRE(snowHeading != std::string::npos);
+    CHECK(snowHeading < ccDivided.find("SNOW-CC"));
+    CHECK(ccDivided.find("zzzAlphDiv") == std::string::npos);
+    CHECK(type->pmkrset()->pmkrSearch("zzzAlphDiv") == nullptr);
+    for (auto& file : fs::directory_iterator(folder))
+        CHECK(file.path().extension() != ".cc");
+
 }
 
 
@@ -498,7 +767,6 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     processes->Add(classify);
     type->pmkrset()->SetInterlinear(processes);
     auto p = CFormattingProfile::PaperExample();
-    p.name = "Aligned";
     p.text = "line";
     p.breakdown = "parts";
     p.gloss = "sense";
@@ -506,13 +774,9 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     p.hideText = false;
     p.hidePartOfSpeech = false;
     p.alignMorphemes = true;
-    REQUIRE(type->SaveFormattingProfile(p));
-    std::istringstream options("\\+expDocx Examples\n\\profile Aligned\n\\widthTwips 8640\n\\-expDocx\n");
-    CNoteList notes;
-    Object_istream input(options, notes);
-    CExportProcess* process = nullptr;
-    REQUIRE(CDocxExport::Read(input, type->pexpset(), &process));
+    auto process = new CDocxExport("Examples", type->pexpset());
     type->pexpset()->Add(process);
+    process->SetSettings(p, 8640);
     CIndexSet indices(type, 80, FALSE);
     auto entry = new CRecord(new CField(type->pmkrRecord(), "bloom"));
     entry->Add(new CField(marker("definition", "Definition"), "To open into flower."));
@@ -525,7 +789,7 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     entry->Add(new CField(marker("note", "Note"), u8"Compare caf\u00e9 & garden <spring>."));
     indices.AddRecord(entry);
     auto output = folder / "Garden.docx";
-    REQUIRE(static_cast<CDocxExport*>(process)->Save(indices.pindRecordOwner(), nullptr,
+    REQUIRE(process->Save(indices.pindRecordOwner(), nullptr,
         CDocxExport::Scope::Database, path.c_str(), output.c_str()));
     auto xml = ReadDocxXml(output);
     CHECK(xml.find("<w:tblLayout w:type=\"fixed\"") != std::string::npos);
@@ -542,6 +806,43 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     CHECK(styles.find("ExampleGe") != std::string::npos);
     CHECK(styles.find("ExampleFt") != std::string::npos);
     CHECK(styles.find("Definition") != std::string::npos);
+
+    const auto cct = folder / "Interlinear.cct";
+    std::ofstream(cct) << "begin >\n'Buds' > 'Kids'\n'bud' > 'kid'\n'BUD' > 'KID'\n";
+    std::istringstream ccOptions("\\+expDocx Interlinear CC\n\\cctFile " +
+                                 cct.u8string() + "\n\\-expDocx\n");
+    CNoteList ccNotes;
+    Object_istream ccInput(ccOptions, ccNotes);
+    CExportProcess* ccExport = nullptr;
+    REQUIRE(CDocxExport::Read(ccInput, type->pexpset(), &ccExport));
+    std::unique_ptr<CDocxExport> ccProcess(static_cast<CDocxExport*>(ccExport));
+    ccProcess->SetSettings(p, 8640);
+    const auto ccFile = folder / "GardenCC.docx";
+    REQUIRE(ccProcess->Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
+                            path.c_str(), ccFile.c_str()));
+    auto ccXml = ReadDocxXml(ccFile);
+    CHECK(ccXml.find("<w:tblLayout w:type=\"fixed\"") != std::string::npos);
+    CHECK(ccXml.find("Kids") != std::string::npos);
+    CHECK(ccXml.find("KID") != std::string::npos);
+    CHECK(entry->pfldFirstWithMarker(text)->sContents() == "Buds    open.");
+
+    auto exportRows = [&](CFormattingProfile::PosOrder order, bool separate) {
+        p.posOrder = order;
+        p.alignMorphemes = separate;
+        process->SetSettings(p, 8640);
+        REQUIRE(process->Save(indices.pindRecordOwner(), nullptr,
+            CDocxExport::Scope::Database, path.c_str(), output.c_str()));
+        return ReadDocxXml(output);
+    };
+    auto merged = exportRows(CFormattingProfile::PosOrder::AboveGloss, false);
+    CHECK(merged.find("<w:gridSpan") == std::string::npos);
+    CHECK(merged.find("ExamplePs") < merged.find("ExampleGe"));
+    CHECK(merged.find(">-PL</w:t>") != std::string::npos);
+    CHECK(merged.find(">--s</w:t>") == std::string::npos);
+    auto separate = exportRows(CFormattingProfile::PosOrder::BelowGloss, true);
+    CHECK(separate.find("ExampleGe") < separate.find("ExamplePs"));
+    CHECK(separate.find("<w:gridSpan") != std::string::npos);
+    CHECK(separate.find(">-PL</w:t>") == std::string::npos);
 
     // Exercise the same exporter with different fonts and competing tier widths.
     CFontDef title("Cambria", 15, TRUE), original("Arial", 14, TRUE);
@@ -600,7 +901,7 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
             slots(u8"ADJ|N|PL|V|ADV|ADJ|N|PL|V|PREP|ADJ|N|PL").c_str());
     indices.AddRecord(stress);
     output = folder / "Stress.docx";
-    REQUIRE(static_cast<CDocxExport*>(process)->Save(indices.pindRecordOwner(), nullptr,
+    REQUIRE(process->Save(indices.pindRecordOwner(), nullptr,
         CDocxExport::Scope::Database, path.c_str(), output.c_str()));
     xml = ReadDocxXml(output);
     styles = ReadDocxXml(output, L"/word/styles.xml");
@@ -625,15 +926,17 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX interlinear grids follow the source l
     struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
     auto path = folder / "Scripts.prj";
     std::ofstream(path) << "\\+ShProjectSettings\n\\AutoWrap\n\\-ShProjectSettings\n";
+    std::ofstream(folder / "RTL.lng") << "\\+LanguageEncoding RTL\n\\ver 5.0\n"
+                                         "\\RightToLeft\n\\UnicodeLang\n\\-LanguageEncoding\n";
     auto& project = CShwApp_Test::Project(app);
     REQUIRE(CProject::s_bConstruct(path.u8string().c_str(), TRUE, "1.2.3", &project));
     auto type = project->ptypset()->ptypNew("Scripts", "entry");
     auto marker = [&](const char* name) {
         return type->pmkrset()->pmkrSearch_AddIfNew(name, type->pmkrRecord(), name);
     };
-    CNoteList notes;
-    auto rtl = project->plngset()->plngSearch_AddIfNew("RTL", notes);
-    rtl->SetRightToLeft(TRUE);
+    auto rtl = project->plngset()->plngSearch("RTL");
+    REQUIRE(rtl);
+    CHECK(rtl->bRightToLeft());
     CDocxWriter writer;
     CFormattingProfile profile;
     auto gloss = marker("gloss");
@@ -713,6 +1016,183 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX interlinear grids follow the source l
     REQUIRE(cell != std::string::npos);
     CHECK(xml.find("<w:jc w:val=\"right\"/>", cell) < sun);
     CHECK(xml.find("<w:bidi w:val=\"0\"/>", cell) < sun);
+
+    // A second writing system uses its own marker and language encoding.
+    // Feed real record fields through the process list, without a special
+    // second-text role or manually constructing the output cells.
+    auto latin = marker("tx");
+    auto hebrewText = marker("script");
+    hebrewText->SetLanguageEnc(rtl);
+    auto breaks = marker("mb");
+    auto processes = type->pintprclst();
+    auto second = new CLookupProc(processes, FALSE);
+    second->SetMarkers(latin, hebrewText);
+    processes->Add(second);
+    auto parse = new CLookupProc(processes, TRUE);
+    parse->SetMarkers(latin, breaks);
+    processes->Add(parse);
+    type->pmkrset()->SetInterlinear(processes);
+    CIndexSet indices(type, 80, FALSE);
+    auto entry = new CRecord(new CField(type->pmkrRecord(), "Sky"));
+    entry->Add(new CField(latin, "shemesh     yareach     kokhavim"));
+    entry->Add(new CField(hebrewText, u8"\u05e9\u05de\u05e9      \u05d9\u05e8\u05d7      \u05db\u05d5\u05db\u05d1\u05d9\u05dd"));
+    entry->Add(new CField(breaks, "shemesh     yareach     kokhav -im"));
+    indices.AddRecord(entry);
+    auto bilingual = folder / "TwoScripts.docx";
+    CDocxExport process("Two scripts", type->pexpset());
+    REQUIRE(process.Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
+        path.c_str(), bilingual.c_str()));
+    auto document = ReadDocxXml(bilingual);
+    auto first = document.find(">shemesh<");
+    auto alternate = document.find(u8">\u05e9\u05de\u05e9<");
+    auto moon = document.find(u8">\u05d9\u05e8\u05d7<");
+    REQUIRE(moon != std::string::npos);
+    CHECK(first < alternate);
+    CHECK(alternate < moon);
+    CHECK(document.find("<w:bidi/>", first) < alternate);
+    CHECK(document.find("<w:bidiVisual/>") == std::string::npos);
+
+    // Move an RTL tier ahead of its Latin baseline and put a morpheme
+    // row between them. Only visual order changes, not the source data.
+    profile.tiers = {{"script", true, true}, {"mb"}, {"tx"}};
+    process.SetSettings(profile, process.Width());
+    REQUIRE(process.Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
+        path.c_str(), bilingual.c_str()));
+    document = ReadDocxXml(bilingual);
+    auto script = document.find(u8">\u05e9\u05de\u05e9<");
+    auto mb = document.find("ExampleMb");
+    auto tx = document.find("ExampleTx");
+    REQUIRE(tx != std::string::npos);
+    CHECK(script < mb);
+    CHECK(mb < tx);
+    CHECK(document.find("<w:i/>") < script);
+    CHECK(document.find("<w:bidiVisual/>") != std::string::npos);
+    CHECK(document.find("<w:jc w:val=\"right\"/>", script) < tx);
+    profile.tiers[0].above = true;
+    process.SetSettings(profile, process.Width());
+    REQUIRE(process.Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
+        path.c_str(), bilingual.c_str()));
+    document = ReadDocxXml(bilingual);
+    auto table = document.find("<w:tbl>");
+    REQUIRE(table != std::string::npos);
+    CHECK(document.find(u8">\u05e9\u05de\u05e9 \u05d9\u05e8\u05d7 \u05db\u05d5\u05db\u05d1\u05d9\u05dd<") < table);
+    CHECK(document.find("<w:bidi/>") < table);
+    CHECK(document.find("<w:bidiVisual/>") != std::string::npos);
+    profile.tiers[0].included = false;
+    process.SetSettings(profile, process.Width());
+    REQUIRE(process.Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
+        path.c_str(), bilingual.c_str()));
+    document = ReadDocxXml(bilingual);
+    CHECK(document.find(u8"\u05e9\u05de\u05e9") == std::string::npos);
+    CHECK(document.find(">shemesh<") != std::string::npos);
+    CHECK(document.find("<w:bidiVisual/>") == std::string::npos);
+
+    // Keep RTL word groups but use the LTR parse source for the columns within
+    // each word, even when that source is hidden and the breakdown is moved.
+    profile.tiers = {{"script"}, {"mb"}, {"tx", false}};
+    profile.alignMorphemes = true;
+    process.SetSettings(profile, process.Width());
+    REQUIRE(process.Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
+        path.c_str(), bilingual.c_str()));
+    document = ReadDocxXml(bilingual);
+    REQUIRE(document.find("<w:bidiVisual/>") != std::string::npos);
+    REQUIRE(document.find(">kokhav<") != std::string::npos);
+    REQUIRE(document.find(">-im<") != std::string::npos);
+    CHECK(document.find(">yareach<") < document.find(">-im<"));
+    CHECK(document.find(">-im<") < document.find(">kokhav<"));
+    CHECK(document.find(">kokhavim<") == std::string::npos);
+}
+
+namespace {
+// Drive only dialogs initialized on the current test thread. Post the
+// response so MFC completes initialization before handling OK or Cancel.
+LRESULT CALLBACK RespondToExportDialog(int code, WPARAM w, LPARAM l)
+{
+    if (code == HC_ACTION)
+    {
+        const auto& message = *reinterpret_cast<CWPRETSTRUCT*>(l);
+        if (message.message == WM_INITDIALOG)
+        {
+            HWND dialog = message.hwnd;
+            int response = IDCANCEL;
+            if (HWND option = ::GetDlgItem(dialog, IDC_DOCX_FORMAT))
+            {
+                ::SendMessage(option, BM_CLICK, 0, 0);
+                response = IDOK;
+            }
+            else if (HWND name = ::GetDlgItem(dialog, IDC_Export_edtName))
+            {
+                wchar_t value[64]{};
+                ::GetWindowTextW(name, value, 64);
+                const bool editing = std::wstring(value) == L"Garden report";
+                ::SetWindowTextW(name, editing ? L"Discard me" : L"Garden report");
+                ::SetDlgItemTextW(dialog, IDC_Export_edtCCT, editing ? L"Discard.cct" : L"");
+                ::SetDlgItemTextW(dialog, IDC_Export_edtOutputFile, editing ? L"Discard.docx" : L"Garden.docx");
+                ::SendDlgItemMessageW(dialog, IDC_Export_chkOverwrite, BM_SETCHECK,
+                                     editing ? BST_UNCHECKED : BST_CHECKED, 0);
+                ::SendDlgItemMessageW(dialog, IDC_Export_chkAddAlphDiv, BM_SETCHECK,
+                                     editing ? BST_UNCHECKED : BST_CHECKED, 0);
+                if (!editing) response = IDOK;
+            }
+            ::PostMessage(dialog, WM_COMMAND, response, 0);
+        }
+    }
+    return ::CallNextHookEx(nullptr, code, w, l);
+}
+}
+
+TEST_CASE_FIXTURE(DictionaryProject, "DOCX modal Add and Cancel preserve the selected export")
+{
+    const auto path = folder / "Export.prj";
+    std::ofstream(path) << "\\+ShProjectSettings\n\\AutoWrap\n\\-ShProjectSettings\n";
+    auto& project = CShwApp_Test::Project(app);
+    REQUIRE(CProject::s_bConstruct(path.u8string().c_str(), TRUE, "1.2.3", &project));
+    auto type = project->ptypset()->ptypNew("Exports", "entry");
+    auto owner = type->pexpset();
+    CFormattingProfile profile;
+    profile.excludedMarkers = "note";
+    REQUIRE(InitializeDialogResources());
+    struct Hook {
+        HHOOK handle = ::SetWindowsHookEx(WH_CALLWNDPROCRET, RespondToExportDialog,
+            nullptr, GetCurrentThreadId());
+        ~Hook() { if (handle) ::UnhookWindowsHookEx(handle); }
+    };
+    CSetEl* added = nullptr;
+    {
+        Hook hook;
+        REQUIRE(hook.handle != nullptr);
+        REQUIRE(owner->bAdd(&added));
+        REQUIRE(added != nullptr);
+        CHECK_FALSE(added->bModify());
+    }
+    auto saved = owner->pexpSearch("Garden report");
+    REQUIRE(saved != nullptr);
+    REQUIRE(added == saved);
+    REQUIRE(std::string(saved->pszType()) == "DOCX");
+    CHECK(saved->bCanAutoOpen());
+    const auto propertiesFile = folder / "ExportProperties.typ";
+    REQUIRE(type->bWriteProperties(propertiesFile.u8string().c_str(), TRUE));
+    Str8 propertiesText;
+    REQUIRE(propertiesText.bReadFile(propertiesFile.u8string().c_str()));
+    CHECK(propertiesText.Find("Garden.docx") >= 0);
+    CHECK(propertiesText.Find("Discard") < 0);
+    CHECK(propertiesText.Find("\\OverwriteOutputFile") >= 0);
+    CHECK(propertiesText.Find("\\AddAlphDiv") >= 0);
+    CHECK(owner->pexpSearch("Discard me") == nullptr);
+    static_cast<CDocxExport*>(saved)->SetSettings(profile, 9360);
+
+    REQUIRE(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+    struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+    CIndexSet indices(type, 80, FALSE);
+    auto entry = new CRecord(new CField(type->pmkrRecord(), "daisy"));
+    entry->Add(new CField(type->pmkrset()->pmkrSearch_AddIfNew("note"), "draft only"));
+    indices.AddRecord(entry);
+    auto output = folder / "Report.docx";
+    REQUIRE(static_cast<CDocxExport*>(saved)->Save(indices.pindRecordOwner(), nullptr,
+        CDocxExport::Scope::Database, path.c_str(), output.c_str()));
+    auto xml = ReadDocxXml(output);
+    CHECK(xml.find("daisy") != std::string::npos);
+    CHECK(xml.find("draft only") == std::string::npos);
 }
 
 TEST_CASE("DOCX export resources include the format and properties controls")
@@ -720,6 +1200,9 @@ TEST_CASE("DOCX export resources include the format and properties controls")
     const auto instance = GetModuleHandle(nullptr);
     HWND choose = ::CreateDialogW(instance, MAKEINTRESOURCEW(IDD_Export), nullptr, nullptr);
     REQUIRE(choose != nullptr);
+    wchar_t caption[128]{};
+    ::GetDlgItemTextW(choose, IDC_DOCX_FORMAT, caption, 128);
+    CHECK(std::wstring(caption) == L"&Formatted Interlinear / Dictionary (DOCX)");
     // MFC DDX_Radio maps this group to the export type enum in tab order.
     HWND button = ::GetDlgItem(choose, IDC_Export_optSF);
     for (int id : { IDC_Export_optSF, IDC_Export_optRTF, IDC_Export_optXML,
@@ -737,8 +1220,12 @@ TEST_CASE("DOCX export resources include the format and properties controls")
 
     HWND properties = ::CreateDialogW(instance, MAKEINTRESOURCEW(IDD_DOCX_EXPORT), nullptr, nullptr);
     REQUIRE(properties != nullptr);
-    CHECK(::GetDlgItem(properties, IDC_DOCX_PROFILE) != nullptr);
-    CHECK(::GetDlgItem(properties, IDC_DOCX_EDIT) != nullptr);
-    CHECK(::GetDlgItem(properties, IDC_DOCX_WIDTH) != nullptr);
+    ::GetWindowTextW(properties, caption, 128);
+    CHECK(std::wstring(caption) == L"DOCX Export Process Properties");
+    for (int control : {IDC_DOCX_EDIT, IDC_Export_edtName, IDC_Export_edtCCT,
+                        IDC_Export_btnBrowseCCT, IDC_Export_edtOutputFile,
+                        IDC_Export_btnBrowseOutputFile, IDC_Export_chkCheckConsistency,
+                        IDC_Export_chkOverwrite, IDC_Export_chkAddAlphDiv})
+        CHECK(::GetDlgItem(properties, control) != nullptr);
     REQUIRE(::DestroyWindow(properties));
 }

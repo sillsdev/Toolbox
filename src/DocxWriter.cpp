@@ -48,17 +48,23 @@ std::string Style(Styles& styles, const CMarker* marker, bool paragraph, const c
     auto found = styles.ids.find(key);
     if (found != styles.ids.end()) return found->second;
     std::string id = role ? role : "Tbx" + std::to_string(styles.ids.size() + 1);
-    std::string name = role ? role : (const char*)ExportStyleName(*marker);
+    const bool divider = role && std::string(role) == "AlphabeticDivider";
+    std::string name = divider ? "Alphabetic Divider" : (role ? role : (const char*)ExportStyleName(*marker));
     if (!role)
     {
         // Word shares a name space for paragraph and character styles.
-        if (name == "Normal" || name.find("Example") == 0) name = "Toolbox " + name;
+        if (name == "Normal" || name == "Alphabetic Divider" || name.find("Example") == 0)
+            name = "Toolbox " + name;
         const auto base = name;
         for (int n = 2; !styles.names.insert(name).second; ++n)
             name = base + " " + std::to_string(n);
     }
     std::string xml = "<w:style w:type=\"" + std::string(paragraph ? "paragraph" : "character") +
-        "\" w:styleId=\"" + id + "\"><w:name w:val=\"" + Attribute(name.c_str()) + "\"/><w:rPr>";
+        "\" w:styleId=\"" + id + "\"><w:name w:val=\"" + Attribute(name.c_str()) + "\"/>";
+    if (divider)
+        xml += "<w:pPr><w:keepNext/><w:spacing w:before=\"120\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr>";
+    xml += "<w:rPr>";
+    if (divider) xml += "<w:b/><w:bCs/>";
     if (marker && (!marker->bUsingDefaultFont() || marker->plng()))
     {
         auto font = marker->pfnt();
@@ -67,7 +73,7 @@ std::string Style(Styles& styles, const CMarker* marker, bool paragraph, const c
         {
             auto face = Attribute(sUTF8(CString(lf.lfFaceName)));
             xml += "<w:rFonts w:ascii=\"" + face + "\" w:hAnsi=\"" + face + "\" w:eastAsia=\"" + face + "\" w:cs=\"" + face + "\"/>";
-            if (lf.lfWeight >= FW_BOLD) xml += "<w:b/><w:bCs/>";
+            if (lf.lfWeight >= FW_BOLD && !divider) xml += "<w:b/><w:bCs/>";
             if (lf.lfItalic) xml += "<w:i/><w:iCs/>";
             if (lf.lfHeight < 0)
             {
@@ -132,7 +138,12 @@ void Runs(std::string& xml, const CFormattedField& field, Styles& styles)
 
 void Paragraph(std::string& xml, const CFormattedField& field, Styles& styles)
 {
-    xml += "<w:p>";
+    auto marker = field.source.field->pmkr();
+    xml += "<w:p><w:pPr>";
+    if (marker->bParStyle())
+        xml += "<w:pStyle w:val=\"" + Style(styles, marker, true) + "\"/>";
+    if (marker->plng() && marker->plng()->bRightToLeft()) xml += "<w:bidi/>";
+    xml += "</w:pPr>";
     Runs(xml, field, styles);
     xml += "</w:p>";
 }
@@ -156,27 +167,16 @@ void VisitCells(const CFormattedWord& word, Visit visit)
 void Table(std::string& xml, const CFormattedBundle& words, const CInterlinearLine& line,
            const CFormattingProfile& profile, Styles& styles)
 {
-    // Use field identity so repeated marker names do not collapse into one row.
-    std::vector<Row> rows;
-    std::set<Row> morphRows;
-    for (size_t i = line.first; i < line.end; ++i)
-        for (const auto& morph : words[i].morphemes)
-            for (const auto& field : morph) morphRows.insert(field.source.field);
-    for (size_t i = line.first; i < line.end; ++i)
-        VisitCells(words[i], [&](const CFormattedField& tier) {
-            auto row = tier.source.field;
-            if (std::find(rows.begin(), rows.end(), row) == rows.end())
-                rows.push_back(row);
-        });
+    const auto rows = InterlinearRows(words, line, profile);
     if (rows.empty()) return;
 
     const bool numbered = words[line.first].numberPlaceholder;
     const int indent = profile.indentTwips;
     const int width = line.width - (numbered ? 0 : indent);
-    // Keep logical word order in XML. Reverse the grid only, so Latin
-    // glosses under a right-to-left source retain their own direction.
+    // Keep logical word order in XML. Shared layout accounts for the
+    // direction of the grid and the morphemes within each word.
     xml += "<w:tbl><w:tblPr>";
-    const bool rtlGrid = RightToLeft(rows.front());
+    const bool rtlGrid = line.rightToLeft;
     if (rtlGrid) xml += "<w:bidiVisual/>";
     xml += "<w:tblW w:w=\"" + std::to_string(width) + "\" w:type=\"dxa\"/>";
     if (!numbered && indent)
@@ -194,21 +194,22 @@ void Table(std::string& xml, const CFormattedBundle& words, const CInterlinearLi
         }
     }
     xml += "</w:tblGrid>";
-    for (auto row : rows)
+    for (const auto& tier : rows)
     {
+        const auto row = tier.field;
         xml += "<w:tr>";
         if (numbered)
         {
             xml += "<w:tc><w:tcPr><w:tcW w:w=\"" + std::to_string(indent) +
                    "\" w:type=\"dxa\"/></w:tcPr><w:p>";
-            if (row == rows.front()) Text(xml, "()", false, Style(styles, nullptr, false, "ExampleParend"));
+            if (row == rows.front().field) Text(xml, "()", false, Style(styles, nullptr, false, "ExampleParend"));
             xml += "</w:p></w:tc>";
         }
         for (size_t i = line.first; i < line.end; ++i)
         {
             const auto& word = words[i];
             const auto& columns = line.columns[i - line.first];
-            const bool split = columns.size() > 1 && morphRows.count(row);
+            const bool split = columns.size() > 1 && tier.morpheme;
             const size_t count = split ? columns.size() : 1;
             for (size_t j = 0; j < count; ++j)
             {
@@ -231,7 +232,7 @@ void Table(std::string& xml, const CFormattedBundle& words, const CInterlinearLi
                     if (field.source.field == row) Runs(xml, field, styles);
                 };
                 if (split)
-                    for (const auto& field : word.morphemes[j]) emit(field);
+                    for (const auto& field : word.morphemes[line.MorphemeIndex(word, j)]) emit(field);
                 else
                     VisitCells(word, emit);
                 xml += "</w:p></w:tc>";
@@ -286,6 +287,16 @@ void CDocxWriter::Append(const CFormattedRecord& record, const CFormattingProfil
         }
     }
     if (open) body += "</w:p>";
+}
+
+void CDocxWriter::AppendAlphabeticDivider(const Str8& heading, const CMarker* marker)
+{
+    const auto style = Style(styles, marker, true, "AlphabeticDivider");
+    body += "<w:p><w:pPr><w:pStyle w:val=\"" + style + "\"/>";
+    if (marker && marker->plng() && marker->plng()->bRightToLeft()) body += "<w:bidi/>";
+    body += "</w:pPr>";
+    Text(body, std::string(heading), false);
+    body += "</w:p>";
 }
 
 HRESULT CDocxWriter::Write(IStream* destination) const

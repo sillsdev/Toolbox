@@ -16,6 +16,7 @@ struct CFormattedWord
     CFormattedTiers above; // original text, on the first word of its bundle
     CFormattedTiers tiers;
     std::vector<CFormattedTiers> morphemes;
+    const CMarker* morphemeSource = nullptr;
 };
 
 using CFormattedBundle = std::vector<CFormattedWord>;
@@ -36,6 +37,7 @@ public:
 private:
     CFormattingProfile profile;
     const CMarker* parse;
+    const CMarker* parseSource;
     const CMarkerSubSet* included;
     CFormattedRecord Read(CRecord& record, const CRecPos* begin, const CRecPos* end) const;
 };

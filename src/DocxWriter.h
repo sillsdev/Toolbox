@@ -20,6 +20,7 @@ class CDocxWriter
     std::string body;
 public:
     void Append(const CFormattedRecord& record, const CFormattingProfile& profile, int widthTwips = 9360);
+    void AppendAlphabeticDivider(const Str8& heading, const CMarker* marker);
     HRESULT Write(IStream* destination) const;
 };
 

@@ -6,46 +6,48 @@
 #include "obstream.h"
 #include <sstream>
 
-TEST_CASE("Formatting profiles round trip custom roles and preserve defaults")
+TEST_CASE("Formatting settings round trip custom roles")
 {
-    CFormattingProfiles profiles;
     std::ostringstream data;
     Object_ostream output(data);
-    profiles.Write(output);
-    CHECK(data.str().empty());
-    auto paper = profiles.Get("Paper example");
+    auto paper = CFormattingProfile::PaperExample();
     CHECK(paper.wordGapTwips == 72);
     CHECK(paper.indentTwips == 432);
     CHECK(paper.extraLineTwips == 0);
-    paper.name = "My examples";
     paper.text = "line";
     paper.translation = "meaning";
     paper.partOfSpeech = "";
+    paper.tiers = {{"script", true, true, true}, {"line", false}, {"mb"}, {"ge"}};
     paper.alignMorphemes = true;
-    REQUIRE(profiles.Save(paper));
+    paper.hideBreakdown = paper.hideGloss = true;
+    paper.excludedMarkers = "ref meaning";
+    paper.posOrder = CFormattingProfile::PosOrder::BelowGloss;
     paper.extraLineTwips = 30;
-    REQUIRE(profiles.Save(paper));
-    REQUIRE(profiles.Save(CFormattingProfile{}));
-    profiles.Write(output);
+    paper.Write(output);
     std::istringstream dataIn(data.str());
     CNoteList notes;
     Object_istream input(dataIn, notes);
-    CFormattingProfiles restored;
-    REQUIRE(restored.Read(input));
-    REQUIRE(restored.Read(input));
-    REQUIRE(restored.Custom().size() == 2);
-    auto saved = restored.Get("My examples");
+    CFormattingProfile saved;
+    REQUIRE(saved.Read(input));
     CHECK(saved.text == "line");
     CHECK(saved.translation == "meaning");
     CHECK(saved.partOfSpeech.IsEmpty());
     CHECK(saved.hideText);
+    REQUIRE(saved.tiers.size() == 4);
+    CHECK(saved.tiers[0].marker == "script");
+    CHECK(saved.tiers[0].italic);
+    CHECK(saved.tiers[0].above);
+    CHECK_FALSE(saved.tiers[1].included);
+    CHECK(saved.TierRank("ge") == 3);
     CHECK(saved.alignMorphemes);
+    CHECK(saved.hideBreakdown);
+    CHECK(saved.hideGloss);
+    CHECK(saved.excludedMarkers == "ref meaning");
+    CHECK(saved.posOrder == CFormattingProfile::PosOrder::BelowGloss);
     CHECK(saved.italicBreakdown);
     CHECK(saved.extraLineTwips == 30);
     CHECK(saved.quotes == CFormattingProfile::Quotes::Single);
-    CHECK(saved.referencePosition == CFormattingProfile::Reference::Omit);
-    CHECK_FALSE(restored.Get("Complete text").hideText);
-    CHECK(restored.Get("Paper example").text == "tx");
+    CHECK(saved.referencePosition == CFormattingProfile::Reference::Above);
 }
 
 namespace {
@@ -66,6 +68,7 @@ struct ExampleProfile
     {
         profile.translation = "meaning";
         profile.reference = "id";
+        profile.excludedMarkers = "id";
         CMarker_Test::SetInterlinear(text, TRUE);
         CMarker_Test::SetInterlinear(parts);
         CMarker_Test::SetInterlinear(gloss);
@@ -104,9 +107,34 @@ TEST_CASE_FIXTURE(ExampleProfile, "Paper profile applies only to confidently ass
     CHECK(std::get<CFormattedField>(result[4]).source.field == record.pfldLast());
 }
 
+TEST_CASE_FIXTURE(ExampleProfile, "Tier inclusion applies to complete examples without hiding dictionary fields")
+{
+    profile.hideBreakdown = profile.hideGloss = true;
+    auto format = [&]() { return CRecordFormatter(nullptr, nullptr, profile).Format(record); };
+    auto result = format();
+    REQUIRE(result.size() == 3);
+    CHECK(std::get<CFormattedField>(result.front()).role == ExampleRole::Translation);
+    profile.excludedMarkers = "id meaning";
+    result = format();
+    REQUIRE(result.size() == 1);
+    CHECK(std::get<CFormattedField>(result.front()).source.field == record.pfldLast());
+    profile.referencePosition = CFormattingProfile::Reference::AfterTranslation;
+    profile.excludedMarkers = "meaning";
+    result = format();
+    REQUIRE(result.size() == 2);
+    CHECK(std::get<CFormattedField>(result.front()).role == ExampleRole::Reference);
+    profile.hideGloss = false;
+    result = format();
+    REQUIRE(result.size() == 4);
+    const auto& tiers = std::get<CFormattedBundle>(result[1]).front().tiers;
+    REQUIRE(tiers.size() == 1);
+    CHECK(tiers.front().role == ExampleRole::Gloss);
+}
+
 TEST_CASE_FIXTURE(ExampleProfile, "Paper profile moves complete references after repeated translations")
 {
     profile.referencePosition = CFormattingProfile::Reference::AfterTranslation;
+    profile.excludedMarkers.Empty();
     profile.parenthesizeReference = true;
     profile.quotes = CFormattingProfile::Quotes::Double;
     CRecordFormatter formatter(nullptr, nullptr, profile);
@@ -191,7 +219,7 @@ TEST_CASE_FIXTURE(ExampleProfile, "Paper profile puts original text above the ta
 {
     profile.hideText = false;
     profile.separateText = profile.italicText = true;
-    profile.excludedMarkers = "meaning ge";
+    profile.excludedMarkers = "id meaning ge";
     auto blocks = CRecordFormatter(nullptr, nullptr, profile).Format(record);
     REQUIRE(blocks.size() == 3);
     const auto& bundle = std::get<CFormattedBundle>(blocks[0]);
@@ -266,29 +294,20 @@ TEST_CASE_FIXTURE(ExampleProfile, "Interlinear layout closes affix and clitic ga
     CHECK(example.pfldLast()->sContents() == "re  - |em{play}  =  it  ");
 }
 
-TEST_CASE("Formatting profiles keep clipboard width and selection independent of export edits")
+TEST_CASE("Formatting settings preserve text options and excluded markers")
 {
-    CFormattingProfiles settings;
     auto paper = CFormattingProfile::PaperExample();
-    paper.name = "Draft";
     paper.hideText = false;
     paper.separateText = paper.trailingAttribution = paper.joinLines = true;
     paper.excludedMarkers = "abc xyz";
-    REQUIRE(settings.SaveClipboard(paper, 7200));
-    paper.name = "Book";
-    REQUIRE(settings.Save(paper));
     std::ostringstream data;
     Object_ostream output(data);
-    settings.Write(output);
+    paper.Write(output);
     std::istringstream in(data.str());
     CNoteList notes;
     Object_istream input(in, notes);
-    CFormattingProfiles restored;
-    while (!input.bAtEnd())
-        REQUIRE(restored.Read(input));
-    CHECK(restored.ClipboardName() == "Draft");
-    CHECK(restored.ClipboardWidth() == 7200);
-    const auto p = restored.Get("Draft");
+    CFormattingProfile p;
+    REQUIRE(p.Read(input));
     CHECK(p.separateText);
     CHECK(p.trailingAttribution);
     CHECK(p.joinLines);
@@ -304,6 +323,7 @@ TEST_CASE_FIXTURE(ExampleProfile, "Paper profile distinguishes ordinary glosses 
     entry.Add(new CField(note, "keep unless excluded"));
     entry.Add(new CField(text, "read"));
     entry.Add(new CField(gloss, "READ"));
+    profile.excludedMarkers.Empty();
     auto complete = CRecordFormatter(nullptr, nullptr, profile).Format(entry);
     REQUIRE(complete.size() == 4);
     CHECK(std::get<CFormattedField>(complete[0]).role == ExampleRole::None);
@@ -311,9 +331,10 @@ TEST_CASE_FIXTURE(ExampleProfile, "Paper profile distinguishes ordinary glosses 
     CHECK(std::get<CFormattedField>(complete[2]).source.field->pmkr() == note);
     profile.excludedMarkers = "note";
     auto concise = CRecordFormatter(nullptr, nullptr, profile).Format(entry);
-    REQUIRE(concise.size() == 2);
+    REQUIRE(concise.size() == 3);
     CHECK(std::get<CFormattedField>(concise[0]).role == ExampleRole::None);
-    const auto& words = std::get<CFormattedBundle>(concise[1]);
+    CHECK(std::get<CFormattedField>(concise[1]).role == ExampleRole::Reference);
+    const auto& words = std::get<CFormattedBundle>(concise[2]);
     CHECK(words.at(0).tiers.at(0).role == ExampleRole::Gloss);
 }
 

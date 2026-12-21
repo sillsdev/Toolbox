@@ -1,19 +1,26 @@
+#include "resource.h"
 #include "DocxExport.h"
 
-IDD_DOCX_EXPORT DIALOGEX 0, 0, 282, 124
+IDD_DOCX_EXPORT DIALOG 0, 0, 288, 172
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "DOCX Export Properties"
-FONT 9, "Segoe UI"
+CAPTION "DOCX Export Process Properties"
+FONT 8, "MS Sans Serif"
 BEGIN
-    LTEXT "Process &name", -1, 10, 13, 78, 10
-    EDITTEXT IDC_DOCX_NAME, 92, 10, 179, 14, ES_AUTOHSCROLL
-    LTEXT "Formatting &profile", -1, 10, 34, 80, 10
-    COMBOBOX IDC_DOCX_PROFILE, 92, 31, 129, 90, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "&Edit...", IDC_DOCX_EDIT, 226, 30, 45, 16
-    LTEXT "Wrap &width (inches)", -1, 10, 55, 80, 10
-    EDITTEXT IDC_DOCX_WIDTH, 92, 52, 52, 14, ES_AUTOHSCROLL
-    LTEXT "Maximum 6.5 inches", -1, 150, 55, 116, 10
-    LTEXT "Choose the output file when you export.", -1, 10, 77, 259, 10
-    DEFPUSHBUTTON "OK", IDOK, 159, 98, 53, 16
-    PUSHBUTTON "Cancel", IDCANCEL, 218, 98, 53, 16
+    LTEXT "Process &Name:", -1, 6, 6, 36, 16
+    EDITTEXT IDC_Export_edtName, 44, 8, 160, 12, ES_AUTOHSCROLL
+    PUSHBUTTON "&Formatting Settings...", IDC_DOCX_EDIT, 44, 30, 160, 14
+    LTEXT "&Consistent Changes Table  (optional)", -1, 6, 55, 160, 8
+    PUSHBUTTON "&Browse...", IDC_Export_btnBrowseCCT, 171, 52, 54, 12
+    EDITTEXT IDC_Export_edtCCT, 6, 66, 275, 12, ES_AUTOHSCROLL
+    CONTROL "Check consistenc&y before exporting", IDC_Export_chkCheckConsistency, "Button",
+            BS_AUTOCHECKBOX | WS_TABSTOP, 6, 84, 225, 10
+    CONTROL "Add alphabetic dividers", IDC_Export_chkAddAlphDiv, "Button",
+            BS_AUTOCHECKBOX | WS_TABSTOP, 6, 97, 160, 10
+    LTEXT "&Output File", -1, 6, 112, 160, 8
+    PUSHBUTTON "B&rowse...", IDC_Export_btnBrowseOutputFile, 172, 109, 54, 12
+    EDITTEXT IDC_Export_edtOutputFile, 6, 123, 275, 12, ES_AUTOHSCROLL
+    CONTROL "Overwrite file without asking", IDC_Export_chkOverwrite, "Button",
+            BS_AUTOCHECKBOX | WS_TABSTOP, 6, 141, 160, 10
+    DEFPUSHBUTTON "OK", IDOK, 226, 6, 54, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 226, 23, 54, 14
 END

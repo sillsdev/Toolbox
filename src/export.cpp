@@ -172,6 +172,25 @@ BOOL CExportProcess::s_bBrowseForFile(const char* pszTitle, const char* pszDefau
     return TRUE;
 }
 
+BOOL CExportProcess::s_bBrowseForChangeTable(Str8& path, UINT idHelp)
+{
+    Str8 filter = _("Change Table");
+    filter += " (*.cct)|*.cct||";
+    return s_bBrowseForFile(_("Browse for a Consistent Changes Table"), NULL, filter, Str8(), path, idHelp);
+}
+
+BOOL CExportProcess::s_bChooseExportFile(const char* defaultExt, const char* fileFilter,
+                                       BOOL overwrite, Str8& path, BOOL retainInvalidPath)
+{
+    const Str8 folder = sGetDirPath(path);
+    if (!retainInvalidPath && !folder.IsEmpty() && bFileReadOnly(folder))
+        path.Empty();
+    if (overwrite && !path.IsEmpty())
+        return TRUE;
+    int filterIndex = 1;
+    return s_bExportedFileDlg(defaultExt, TRUE, fileFilter, &filterIndex, path);
+}
+
 void AddSettingsPathIfNone( Str8& sPath ) // 1.4bf Add settings dir path if no dir path 
 	{
 	if ( sPath == "" ) // 1.4bf Don't add dir path if no file name
@@ -540,18 +559,8 @@ BOOL CExportProcessRTF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 
     Str8 sFileFilter = _("Rich Text Format"); // 1.5.0fz 
 	sFileFilter = sFileFilter + " (*.rtf)|*.rtf||";
-    int iFilterIndex = 1;
-	Str8 sFolderPath = sGetDirPath( m_sPathRTF ); // 1.2da Fix bug of RTF export not using given file name if it doesn't exist
-	if ( sFolderPath != "" // 1.2pf Fix bug of losing export file name if no path given
-			&& bFileReadOnly( sFolderPath ) ) // 1.1ua If export saved file path not valid, don't try to use it
-		m_sPathRTF = ""; // 1.1ua Clear saved path so it will ask user for path
-
-	BOOL bAskForFileName = !( m_bOverwriteOutputFile && m_sPathRTF != "" ); // 1.3dd Make not overwrite always ask for file name
-	if ( bAskForFileName )
-		{
-		if ( !CExportProcess::s_bExportedFileDlg("rtf", TRUE, sFileFilter, &iFilterIndex, m_sPathRTF) )
-			return TRUE;
-		}
+    if (!s_bChooseExportFile("rtf", sFileFilter, m_bOverwriteOutputFile, m_sPathRTF))
+        return TRUE;
     
     {
     if (!CanExportTo(swUTF16(sPathDatabase), swUTF16(m_sPathRTF)))
@@ -830,21 +839,8 @@ BOOL CExportProcessSF::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 
 	Str8 sFileFilter = _("All files"); // 1.5.0fz 
 	sFileFilter += " (*.*)|*.*||"; // 1.5.0fz 
-    int iFilterIndex = 1;
-	Str8 sFolderPath = sGetDirPath( m_sPathSF ); // 1.2bj Fix bug of SF export not using given file name if it doesn't exist
-	if ( sFolderPath != "" // 1.2pf Fix bug of losing export file name if no path given
-			&& bFileReadOnly( sFolderPath ) ) // 1.1ua If export saved file path not valid, don't try to use it // 1.2bj
-		{
-		if ( !ptyp->bCCTable() ) // 1.4qmm // 1.4qzff
-			m_sPathSF = ""; // 1.1ua Clear saved path so it will ask user for path
-		}
-
-	BOOL bAskForFileName = !( m_bOverwriteOutputFile && m_sPathSF != "" ); // 1.3dd Make not overwrite always ask for file name
-	if ( bAskForFileName )
-		{
-		if ( !CExportProcess::s_bExportedFileDlg(NULL, TRUE, sFileFilter, &iFilterIndex, m_sPathSF) )
-			return TRUE;
-		}
+    if (!s_bChooseExportFile(NULL, sFileFilter, m_bOverwriteOutputFile, m_sPathSF, ptyp->bCCTable()))
+        return TRUE;
 
     if (!CanExportTo(swUTF16(sPathDatabase), swUTF16(m_sPathSF)))
         {
@@ -1206,18 +1202,8 @@ BOOL CExportProcessXML::bExport(CIndex* pindCur, const CRecLookEl* prelCur,
 
 	Str8 sFileFilter = _("All files"); // 1.5.0fz 
 	sFileFilter += " (*.*)|*.*||"; // 1.5.0fz 
-    int iFilterIndex = 1;
-	Str8 sFolderPath = sGetDirPath( m_sPathXML ); // 1.2da Fix bug of XML export not using given file name if it doesn't exist
-	if ( sFolderPath != "" // 1.2pf Fix bug of losing export file name if no path given
-			&& bFileReadOnly( sFolderPath ) ) // 1.1ua If export saved file path not valid, don't try to use it
-		m_sPathXML = ""; // 1.1ua Clear saved path so it will ask user for path
-
-	BOOL bAskForFileName = !( m_bOverwriteOutputFile && m_sPathXML != "" ); // 1.3dd Make not overwrite always ask for file name
-	if ( bAskForFileName )
-		{
-		if ( !CExportProcess::s_bExportedFileDlg("xml", TRUE, sFileFilter, &iFilterIndex, m_sPathXML) )
-			return TRUE;
-		}
+    if (!s_bChooseExportFile("xml", sFileFilter, m_bOverwriteOutputFile, m_sPathXML))
+        return TRUE;
 
     CMarkerSet* pmkrset = m_pexpsetMyOwner->ptypMyOwner()->pmkrset();
 

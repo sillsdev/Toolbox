@@ -10,7 +10,21 @@ struct CInterlinearLine
     size_t end;
     int width;
     std::vector<std::vector<int>> columns; // one or more column widths per word
+    bool rightToLeft = false;
+
+    // Map a grid column within a word to the logical morpheme index.
+    size_t MorphemeIndex(const CFormattedWord& word, size_t column) const;
 };
+
+struct CInterlinearRow
+{
+    const CField* field;
+    ExampleRole role;
+    bool morpheme;
+};
+
+std::vector<CInterlinearRow> InterlinearRows(const CFormattedBundle& words,
+    const CInterlinearLine& line, const CFormattingProfile& profile);
 
 using CMeasureCell = std::function<int(const CFormattedField&)>;
 

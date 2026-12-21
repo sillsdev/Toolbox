@@ -3,6 +3,7 @@
 #include "str8.h"
 #include <vector>
 
+class CDatabaseType;
 class Object_istream;
 class Object_ostream;
 class Object_ofstream;
@@ -10,9 +11,10 @@ class Object_ofstream;
 struct CFormattingProfile
 {
     enum class Quotes { None, Single, Double };
-    enum class Reference { Above, Omit, AfterTranslation };
+    enum class PosOrder { Source, AboveGloss, BelowGloss };
+    PosOrder posOrder = PosOrder::Source;
+    enum class Reference { Above = 0, AfterTranslation = 2 };
 
-    Str8 name = "Complete text";
     Str8 text = "tx", breakdown = "mb", gloss = "ge", partOfSpeech = "ps";
     Str8 reference = "ref", translation = "ft";
     Quotes quotes = Quotes::None;
@@ -22,6 +24,8 @@ struct CFormattingProfile
     bool trailingAttribution = false;
     bool joinLines = false;
     bool hideText = false;
+    bool hideBreakdown = false;
+    bool hideGloss = false;
     bool hidePartOfSpeech = false;
     bool italicText = false;
     bool italicBreakdown = false;
@@ -32,26 +36,23 @@ struct CFormattingProfile
     int extraLineTwips = 0;
     int indentTwips = 0;
 
-    static CFormattingProfile PaperExample();
-};
+    // Only output preferences belong here. The marker owns its language,
+    // and the database's interlinear processes determine alignment.
+    struct Tier
+    {
+        Str8 marker;
+        bool included = true;
+        bool italic = false;
+        bool above = false;
+    };
+    std::vector<Tier> tiers;
+    const Tier* FindTier(const Str8& marker) const;
+    size_t TierRank(const Str8& marker) const;
+    Tier DefaultTier(const Str8& marker) const;
+    void InferDefaultRoles(CDatabaseType& type);
 
-// Presets are available without writing anything to existing database types.
-class CFormattingProfiles
-{
-public:
-    CFormattingProfile Get(const Str8& name) const;
-    const std::vector<CFormattingProfile>& Custom() const { return custom; }
-    bool Save(const CFormattingProfile& profile);
-    const Str8& ClipboardName() const { return clipboardName; }
-    int ClipboardWidth() const { return clipboardWidth; }
-    bool SaveClipboard(const CFormattingProfile& profile, int width);
+    static CFormattingProfile PaperExample();
     bool Read(Object_istream& input);
     void Write(Object_ostream& output) const;
     void Write(Object_ofstream& output) const;
-
-private:
-    Str8 clipboardName = "Complete text";
-    int clipboardWidth = 8640;
-    std::vector<CFormattingProfile> custom;
 };
-

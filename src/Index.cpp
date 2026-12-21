@@ -1142,6 +1142,28 @@ void CIndex::WriteElement(Field_ostream& sfs, CDatabaseType* ptyp, const CRecLoo
         sfs.WriteField(pfld, bFirstField);
 }
 
+bool CIndex::NewAlphabeticDivider(const CRecLookEl& entry, const CMChar*& previous, Str8& heading) const
+{
+    const CMChar* primary = nullptr;
+    // Use the same headword and primary collation group as the RTF exporter.
+    if (!m_psrtPriKey->bFirstPrimary(entry.prec()->pfldFirst()->sContents(), &primary) ||
+        primary == previous)
+        return false;
+    previous = primary;
+
+    const CMChar* upper = primary->bUpperCase() ? primary : primary->pmchOtherCase();
+    const CMChar* lower = primary->bUpperCase() ? primary->pmchOtherCase() : primary;
+    heading.Empty();
+    if (upper && lower)
+    {
+        heading = upper->sMChar();
+        heading += "  -  ";
+        heading += lower->sMChar();
+    }
+    else heading = primary->sMChar();
+    return true;
+}
+
 void CIndex::WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressIndicator* progress,
         const CMarkerSubSet& subsetMarkersToExport,
         BOOL bPriKeyFieldFirst, BOOL bMDF, BOOL bAddAlphDiv)
@@ -1153,35 +1175,9 @@ void CIndex::WriteElements(Field_ostream& sfs, CDatabaseType* ptyp, CProgressInd
     const CRecLookEl* prel = prelFirst();
     for ( ; prel; ) // 1.1th prel = prelNext(prel) )
         {
-		BOOL bAlphDivAdded = FALSE;
-		if ( bAddAlphDiv )
-			{
-	        const Str8& sHeading = prel->prec()->pfldFirst()->sContents();
-			const CMChar* pmch = NULL;
-			if ( m_psrtPriKey->bFirstPrimary(sHeading, &pmch) )
-				{
-				if ( pmch != pmchPrev )
-					{
-					pmchPrev = pmch;
-					const CMChar* pmchUpper = (pmch->bUpperCase() ?
-						pmch :
-						pmch->pmchOtherCase()
-						);
-					if ( pmch->bUpperCase() )
-						pmch = pmch->pmchOtherCase();
-					Str8 sLetter;
-					if ( pmchUpper )
-						{
-						sLetter = pmchUpper->sMChar();
-						sLetter += "  -  ";  // String will become an option
-						}
-					ASSERT( pmch );
-					sLetter += pmch->sMChar();
-					sfs.WriteAlphDiv(sLetter, ptyp, prel == prelFirst() );  // 1.1cm Write alphabetic divider
-					bAlphDivAdded = TRUE;
-					}
-				}
-			}
+        Str8 heading;
+        if (bAddAlphDiv && NewAlphabeticDivider(*prel, pmchPrev, heading))
+            sfs.WriteAlphDiv(heading, ptyp, prel == prelFirst());
 		WriteElement(sfs, ptyp, prel, subsetMarkersToExport, bPriKeyFieldFirst, bMDF); // 1.4qpb
         if (progress)
             progress->bUpdateProgress(++lnElements);
