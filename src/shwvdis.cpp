@@ -2496,15 +2496,11 @@ void CShwView::StartSelection( int type )
         ASSERT(0);
 }
 //------------------------------------------------------
-BOOL CShwView::bEditCopy()
+void CShwView::CopySelectionRange(CRecPos& rpsBeg, CRecPos& rpsEnd)
 {
     ASSERT( bSelecting( eAnyText ) );
-    if ( !OpenClipboard() )
-        return FALSE;
-    ::EmptyClipboard();
-
-    CRecPos rpsBeg = rpsSelBeg();
-    CRecPos rpsEnd = rpsSelEnd();
+    rpsBeg = rpsSelBeg();
+    rpsEnd = rpsSelEnd();
 
     // special case: selecting single line in line mode
     if ( rpsBeg.pfld == rpsEnd.pfld && bSelecting( eLines ) )
@@ -2517,7 +2513,18 @@ BOOL CShwView::bEditCopy()
             rpsBeg.iChar--; // copy preceding linebreak
             }
         }
-    
+}
+//------------------------------------------------------
+BOOL CShwView::bEditCopy()
+{
+    ASSERT( bSelecting( eAnyText ) );
+    if ( !OpenClipboard() )
+        return FALSE;
+    ::EmptyClipboard();
+
+    CRecPos rpsBeg, rpsEnd;
+    CopySelectionRange(rpsBeg, rpsEnd);
+
     Str8 sSel;
     BOOL bCopyFirstMkr = rpsBeg.iChar == 0 && bSelecting( eLines|eFields );
     if ( !bCopy( rpsBeg, rpsEnd, sSel, bCopyFirstMkr ) )

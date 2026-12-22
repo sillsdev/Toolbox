@@ -145,7 +145,10 @@ void DecorateExamples(CRecord& record, CFormattedRecord& blocks,
             ref->suffix = ")";
         }
         if (profile.referencePosition == Profile::Reference::AfterTranslation && after > last.block + 1)
+        {
+            ref->inlineReference = true;
             std::rotate(position, position + 1, blocks.begin() + after);
+        }
     }
 }
 }

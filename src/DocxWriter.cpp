@@ -28,37 +28,14 @@ std::string Attribute(const char* value)
     return escaped;
 }
 
-const char* RoleName(ExampleRole role)
+std::string Style(Styles& styles, const CMarker* marker, bool paragraph, const char* generated = nullptr)
 {
-    switch (role)
-    {
-    case ExampleRole::Text: return "ExampleTx";
-    case ExampleRole::Breakdown: return "ExampleMb";
-    case ExampleRole::Gloss: return "ExampleGe";
-    case ExampleRole::PartOfSpeech: return "ExamplePs";
-    case ExampleRole::Translation: return "ExampleFt";
-    case ExampleRole::Reference: return "ExampleRef";
-    default: return nullptr;
-    }
-}
-
-std::string Style(Styles& styles, const CMarker* marker, bool paragraph, const char* role = nullptr)
-{
-    std::string key = role ? role : std::string(paragraph ? "P:" : "C:") + (const char*)marker->sMarker();
+    std::string key = generated ? generated : std::string(paragraph ? "P:" : "C:") + (const char*)marker->sMarker();
     auto found = styles.ids.find(key);
     if (found != styles.ids.end()) return found->second;
-    std::string id = role ? role : "Tbx" + std::to_string(styles.ids.size() + 1);
-    const bool divider = role && std::string(role) == "AlphabeticDivider";
-    std::string name = divider ? "Alphabetic Divider" : (role ? role : (const char*)ExportStyleName(*marker));
-    if (!role)
-    {
-        // Word shares a name space for paragraph and character styles.
-        if (name == "Normal" || name == "Alphabetic Divider" || name.find("Example") == 0)
-            name = "Toolbox " + name;
-        const auto base = name;
-        for (int n = 2; !styles.names.insert(name).second; ++n)
-            name = base + " " + std::to_string(n);
-    }
+    std::string id = generated ? generated : "Tbx" + std::to_string(styles.ids.size() + 1);
+    const bool divider = generated && std::string(generated) == "AlphabeticDivider";
+    const auto name = ExportUniqueStyleName(marker, generated, styles.names);
     std::string xml = "<w:style w:type=\"" + std::string(paragraph ? "paragraph" : "character") +
         "\" w:styleId=\"" + id + "\"><w:name w:val=\"" + Attribute(name.c_str()) + "\"/>";
     if (divider)
@@ -128,10 +105,9 @@ void Runs(std::string& xml, const CFormattedField& field, Styles& styles)
 {
     for (const auto& run : field.DisplayRuns())
     {
-        auto role = run.style == field.source.field->pmkr() ? RoleName(field.role) : nullptr;
         std::string style;
-        if (role || run.style->bCharStyle())
-            style = Style(styles, run.style, false, role);
+        if (run.style->bCharStyle())
+            style = Style(styles, run.style, false);
         Text(xml, run.text, field.italic, style);
     }
 }
@@ -173,46 +149,56 @@ void Table(std::string& xml, const CFormattedBundle& words, const CInterlinearLi
     const bool numbered = words[line.first].numberPlaceholder;
     const int indent = profile.indentTwips;
     const int width = line.width - (numbered ? 0 : indent);
-    // Keep logical word order in XML. Shared layout accounts for the
-    // direction of the grid and the morphemes within each word.
+    // Use a left-to-right grid in physical display order, as in clipboard HTML.
+    // Word and Writer disagree on the alignment of a bidiVisual table.
     xml += "<w:tbl><w:tblPr>";
     const bool rtlGrid = line.rightToLeft;
-    if (rtlGrid) xml += "<w:bidiVisual/>";
     xml += "<w:tblW w:w=\"" + std::to_string(width) + "\" w:type=\"dxa\"/>";
+    if (rtlGrid) xml += "<w:jc w:val=\"left\"/>";
     if (!numbered && indent)
         xml += "<w:tblInd w:w=\"" + std::to_string(indent) + "\" w:type=\"dxa\"/>";
     xml += "<w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"0\" w:type=\"dxa\"/>"
            "<w:right w:w=\"0\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>";
-    if (numbered) xml += "<w:gridCol w:w=\"" + std::to_string(indent) + "\"/>";
+    std::vector<int> gridColumns;
+    if (numbered) gridColumns.push_back(indent);
     for (size_t i = line.first; i < line.end; ++i)
     {
         const auto& columns = line.columns[i - line.first];
         for (size_t j = 0; j < columns.size(); ++j)
         {
             int gap = i + 1 < line.end && j + 1 == columns.size() ? profile.wordGapTwips : 0;
-            xml += "<w:gridCol w:w=\"" + std::to_string(columns[j] + gap) + "\"/>";
+            gridColumns.push_back(columns[j] + gap);
         }
     }
+    if (rtlGrid) std::reverse(gridColumns.begin(), gridColumns.end());
+    for (int column : gridColumns)
+        xml += "<w:gridCol w:w=\"" + std::to_string(column) + "\"/>";
     xml += "</w:tblGrid>";
     for (const auto& tier : rows)
     {
         const auto row = tier.field;
         xml += "<w:tr>";
-        if (numbered)
-        {
+        auto numberCell = [&]() {
             xml += "<w:tc><w:tcPr><w:tcW w:w=\"" + std::to_string(indent) +
                    "\" w:type=\"dxa\"/></w:tcPr><w:p>";
-            if (row == rows.front().field) Text(xml, "()", false, Style(styles, nullptr, false, "ExampleParend"));
+            if (row == rows.front().field)
+            {
+                xml += "<w:pPr><w:pStyle w:val=\"" + Style(styles, nullptr, true, "ExampleNumber") + "\"/></w:pPr>";
+                Text(xml, "()", false);
+            }
             xml += "</w:p></w:tc>";
-        }
-        for (size_t i = line.first; i < line.end; ++i)
+        };
+        if (numbered && !rtlGrid) numberCell();
+        for (size_t offset = 0; offset < line.end - line.first; ++offset)
         {
+            const size_t i = rtlGrid ? line.end - 1 - offset : line.first + offset;
             const auto& word = words[i];
             const auto& columns = line.columns[i - line.first];
             const bool split = columns.size() > 1 && tier.morpheme;
             const size_t count = split ? columns.size() : 1;
-            for (size_t j = 0; j < count; ++j)
+            for (size_t cell = 0; cell < count; ++cell)
             {
+                const size_t j = rtlGrid ? count - 1 - cell : cell;
                 int width = split ? columns[j] : std::accumulate(columns.begin(), columns.end(), 0);
                 const int gap = i + 1 < line.end && j + 1 == count ? profile.wordGapTwips : 0;
                 xml += "<w:tc><w:tcPr><w:tcW w:w=\"" + std::to_string(width + gap) + "\" w:type=\"dxa\"/>";
@@ -238,6 +224,7 @@ void Table(std::string& xml, const CFormattedBundle& words, const CInterlinearLi
                 xml += "</w:p></w:tc>";
             }
         }
+        if (numbered && rtlGrid) numberCell();
         xml += "</w:tr>";
     }
     xml += "</w:tbl>";

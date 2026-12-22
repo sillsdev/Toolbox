@@ -63,6 +63,22 @@ TEST_CASE_FIXTURE(StyleFixture, "Styled selections use context without including
     CHECK(field.sContents() == "a |em{blue sky} b");
 }
 
+TEST_CASE_FIXTURE(StyleFixture, "Formatted field trims trailing whitespace across styled runs")
+{
+    CField field(paragraph, "First\n|em{second \t}|nm{\n }\n");
+    auto formatted = FormatField({&field, 0, (int)field.GetLength()});
+    auto runs = formatted.DisplayRuns();
+    REQUIRE(runs.size() == 2);
+    CHECK(runs[0].text == "First\n");
+    CHECK(runs[1].text == "second");
+    CHECK(runs[1].style == emphasis);
+    CHECK(formatted.IsComplete());
+    CHECK(field.sContents() == "First\n|em{second \t}|nm{\n }\n");
+    auto selected = FormatField({&field, 0, 6}).DisplayRuns();
+    REQUIRE(selected.size() == 1);
+    CHECK(selected[0].text == "First\n");
+}
+
 TEST_CASE_FIXTURE(StyleFixture, "Styled fields preserve unrecognized and incomplete markup")
 {
     for (const char* literal : {"|unknown{|em{here}}", "|body{literal}", "|em{unclosed", "a |{} b"})

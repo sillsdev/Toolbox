@@ -103,6 +103,7 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Cu&t\tCtrl+X",                ID_EDIT_CUT
         MENUITEM "&Copy\tCtrl+C",               ID_EDIT_COPY
+        MENUITEM "Copy &Formatted\tCtrl+Shift+C", ID_EDIT_COPY_FORMATTED
         MENUITEM "Formatted Copy Settin&gs...", ID_EDIT_FORMATTED_SETTINGS
         MENUITEM "&Paste\tCtrl+V",              ID_EDIT_PASTE
         MENUITEM SEPARATOR
@@ -254,6 +255,7 @@ BEGIN
     "B",            ID_DEBUG_BRIAN,         VIRTKEY, SHIFT, CONTROL, ALT, 
                                                     NOINVERT
     "C",            ID_EDIT_COPY,           VIRTKEY, CONTROL, NOINVERT
+    "C",            ID_EDIT_COPY_FORMATTED, VIRTKEY, SHIFT, CONTROL, NOINVERT
     "K",            ID_DEBUG_KAREN,         VIRTKEY, SHIFT, CONTROL, ALT, 
                                                     NOINVERT
     "M",            ID_LOCK_LEVEL,          VIRTKEY, SHIFT, CONTROL, ALT, 
@@ -282,6 +284,7 @@ BEGIN
     "B",            ID_DEBUG_BRINGIN,       VIRTKEY, SHIFT, CONTROL, 
                                                     NOINVERT
     "C",            ID_EDIT_COPY,           VIRTKEY, CONTROL, NOINVERT
+    "C",            ID_EDIT_COPY_FORMATTED, VIRTKEY, SHIFT, CONTROL, NOINVERT
     "C",            ID_EDIT_SPELLCHECK,     VIRTKEY, ALT, NOINVERT
     "C",            ID_ALAN_DEBUG2,         VIRTKEY, SHIFT, CONTROL, ALT, 
                                                     NOINVERT

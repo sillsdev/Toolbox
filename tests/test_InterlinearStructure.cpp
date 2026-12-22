@@ -13,6 +13,7 @@
 #include "DocxExport.h"
 #include "font.h"
 #include "DocxWriter.h"
+#include "ClipboardWriter.h"
 #include "lng.h"
 #include "obstream.h"
 #include <atlbase.h>
@@ -602,6 +603,22 @@ std::string ReadDocxXml(const fs::path& path, const wchar_t* partPath = L"/word/
     REQUIRE(content->Read(xml.data(), info.cbSize.LowPart, nullptr) == S_OK);
     return xml;
 }
+
+std::string DocxStyleReference(const std::string& styles, const std::string& name, bool paragraph = true)
+{
+    const auto nameAt = styles.find("<w:name w:val=\"" + name + "\"/>");
+    REQUIRE(nameAt != std::string::npos);
+    const auto start = styles.rfind("<w:style ", nameAt);
+    REQUIRE(start != std::string::npos);
+    const auto type = paragraph ? "w:type=\"paragraph\"" : "w:type=\"character\"";
+    REQUIRE(styles.find(type, start) < nameAt);
+    const std::string idPrefix = "w:styleId=\"";
+    const auto idAt = styles.find(idPrefix, start);
+    REQUIRE(idAt < nameAt);
+    const auto first = idAt + idPrefix.size();
+    const auto id = styles.substr(first, styles.find('"', first) - first);
+    return std::string(paragraph ? "<w:pStyle w:val=\"" : "<w:rStyle w:val=\"") + id + "\"/>";
+}
 }
 
 TEST_CASE_FIXTURE(DictionaryProject, "DOCX export respects scope, index order and safe replacement")
@@ -718,7 +735,7 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export respects scope, index order an
     REQUIRE(thirdHeading != std::string::npos);
     CHECK(thirdHeading < divided.find("wind"));
     CHECK(divided.find(dividerStyle, thirdHeading + 1) == std::string::npos);
-    CHECK(ReadDocxXml(output, L"/word/styles.xml").find("Alphabetic Divider") != std::string::npos);
+    CHECK(ReadDocxXml(output, L"/word/styles.xml").find("Tbx Alphabetic Divider") != std::string::npos);
     REQUIRE(headings->Save(window, window->prelFirst(), Scope::Record, database.c_str(), output.c_str()));
     CHECK(ReadDocxXml(output).find(dividerStyle) == std::string::npos);
 
@@ -755,6 +772,8 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     auto gloss = marker("sense", "Gloss");
     auto pos = marker("ps", "Category");
     auto translation = marker("meaning", "Translation");
+    auto emphasis = marker("em", "Emphasis");
+    CMarker_Test::SetCharacterStyle(emphasis);
     auto processes = type->pintprclst();
     auto parse = new CLookupProc(processes, TRUE);
     parse->SetMarkers(text, parts);
@@ -779,7 +798,7 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     process->SetSettings(p, 8640);
     CIndexSet indices(type, 80, FALSE);
     auto entry = new CRecord(new CField(type->pmkrRecord(), "bloom"));
-    entry->Add(new CField(marker("definition", "Definition"), "To open into flower."));
+    entry->Add(new CField(marker("definition", "Definition"), "To open into |em{flower}."));
     entry->Add(new CField(text,  "Buds    open."));
     entry->Add(new CField(parts, "bud -s  open"));
     entry->Add(new CField(gloss, "BUD PL  OPEN"));
@@ -787,25 +806,37 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     entry->Add(new CField(translation, "The buds open."));
     entry->Add(new CField(translation, "Blossoms appear."));
     entry->Add(new CField(marker("note", "Note"), u8"Compare caf\u00e9 & garden <spring>."));
+    entry->Add(new CField(emphasis, "Also in spring."));
     indices.AddRecord(entry);
     auto output = folder / "Garden.docx";
     REQUIRE(process->Save(indices.pindRecordOwner(), nullptr,
         CDocxExport::Scope::Database, path.c_str(), output.c_str()));
     auto xml = ReadDocxXml(output);
     CHECK(xml.find("<w:tblLayout w:type=\"fixed\"") != std::string::npos);
-    CHECK(xml.find("ExamplePs") != std::string::npos);
     CHECK(xml.find("VERB") != std::string::npos);
     CHECK(xml.find("<w:gridSpan w:val=\"2\"") != std::string::npos);
-    CHECK(xml.find("ExampleTx") != std::string::npos);
-    CHECK(xml.find("ExampleParend") != std::string::npos);
     CHECK(xml.find("The buds open.") < xml.find("Blossoms appear."));
     CHECK(xml.find("Blossoms appear.") != std::string::npos);
     CHECK(xml.find(u8"caf\u00e9 &amp; garden &lt;spring&gt;") != std::string::npos);
     auto styles = ReadDocxXml(output, L"/word/styles.xml");
-    CHECK(styles.find("ExampleMb") != std::string::npos);
-    CHECK(styles.find("ExampleGe") != std::string::npos);
-    CHECK(styles.find("ExampleFt") != std::string::npos);
-    CHECK(styles.find("Definition") != std::string::npos);
+    for (const char* name : {"Tbx Original", "Tbx Breakdown", "Tbx Gloss", "Tbx Category",
+                             "Tbx Translation", "Tbx Definition", "Tbx Example Number"})
+        CHECK(xml.find(DocxStyleReference(styles, name)) != std::string::npos);
+    const auto emphasisStyle = DocxStyleReference(styles, "Tbx Emphasis", false);
+    CHECK(xml.find(emphasisStyle) < xml.find(">flower<"));
+    CHECK(xml.find(emphasisStyle, xml.find(">flower<")) < xml.find(">Also in spring.<"));
+    CHECK(styles.find("ExampleTx") == std::string::npos);
+    CHECK(styles.find("ExampleGe") == std::string::npos);
+    auto rich = FormatClipboard(CRecordFormatter(processes, nullptr, p).Format(*entry), p, 8640).rtf;
+    for (const char* name : {"Tbx Original;", "Tbx Gloss;", "Tbx Emphasis;", "Tbx Example Number;"})
+        CHECK(rich.find(name) != std::string::npos);
+    const auto originalAt = rich.find("Tbx Original;");
+    const auto emphasisAt = rich.find("Tbx Emphasis;");
+    REQUIRE(originalAt != std::string::npos);
+    REQUIRE(emphasisAt != std::string::npos);
+    CHECK(rich.compare(rich.rfind('{', originalAt), 3, "{\\s") == 0);
+    CHECK(rich.compare(rich.rfind('{', emphasisAt), 6, "{\\*\\cs") == 0);
+    CHECK(rich.find("ExampleTx;") == std::string::npos);
 
     const auto cct = folder / "Interlinear.cct";
     std::ofstream(cct) << "begin >\n'Buds' > 'Kids'\n'bud' > 'kid'\n'BUD' > 'KID'\n";
@@ -836,11 +867,15 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX export preserves named styles, merged
     };
     auto merged = exportRows(CFormattingProfile::PosOrder::AboveGloss, false);
     CHECK(merged.find("<w:gridSpan") == std::string::npos);
-    CHECK(merged.find("ExamplePs") < merged.find("ExampleGe"));
+    auto mergedStyles = ReadDocxXml(output, L"/word/styles.xml");
+    CHECK(merged.find(DocxStyleReference(mergedStyles, "Tbx Category")) <
+          merged.find(DocxStyleReference(mergedStyles, "Tbx Gloss")));
     CHECK(merged.find(">-PL</w:t>") != std::string::npos);
     CHECK(merged.find(">--s</w:t>") == std::string::npos);
     auto separate = exportRows(CFormattingProfile::PosOrder::BelowGloss, true);
-    CHECK(separate.find("ExampleGe") < separate.find("ExamplePs"));
+    auto separateStyles = ReadDocxXml(output, L"/word/styles.xml");
+    CHECK(separate.find(DocxStyleReference(separateStyles, "Tbx Gloss")) <
+          separate.find(DocxStyleReference(separateStyles, "Tbx Category")));
     CHECK(separate.find("<w:gridSpan") != std::string::npos);
     CHECK(separate.find(">-PL</w:t>") == std::string::npos);
 
@@ -1004,11 +1039,14 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX interlinear grids follow the source l
     CHECK(xml.substr(lastColumn, gridEnd - lastColumn) ==
         "<w:gridCol w:w=\"" + std::to_string(finalWidth + 80) + "\"/>");
     REQUIRE(xml.find(">Arabic<") != std::string::npos);
-    CHECK(xml.find("<w:bidiVisual/>") > xml.find(">Arabic<"));
+    CHECK(xml.find("<w:bidiVisual/>") == std::string::npos);
+    CHECK(xml.find(">and-the-stars<") < xml.find(">the-sun<"));
     auto hebrew = xml.find(">Hebrew<");
     REQUIRE(hebrew != std::string::npos);
-    CHECK(xml.find("<w:bidiVisual/>", hebrew) < xml.find(">sun<", hebrew));
-    CHECK(xml.find("<w:bidiVisual/>") < xml.find(">the-sun<"));
+    const auto hebrewTable = xml.find("<w:tblPr>", hebrew);
+    REQUIRE(hebrewTable != std::string::npos);
+    CHECK(xml.find("<w:jc w:val=\"left\"/>", hebrewTable) < xml.find("</w:tblPr>", hebrewTable));
+    CHECK(xml.find(">stars<", hebrew) < xml.find(">sun<", hebrew));
     CHECK(xml.find("<w:bidi/>") != std::string::npos);
     const auto sun = xml.find(">sun<", hebrew);
     REQUIRE(sun != std::string::npos);
@@ -1060,13 +1098,15 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX interlinear grids follow the source l
         path.c_str(), bilingual.c_str()));
     document = ReadDocxXml(bilingual);
     auto script = document.find(u8">\u05e9\u05de\u05e9<");
-    auto mb = document.find("ExampleMb");
-    auto tx = document.find("ExampleTx");
+    const auto orderedStyles = ReadDocxXml(bilingual, L"/word/styles.xml");
+    auto mb = document.find(DocxStyleReference(orderedStyles, "Tbx mb"));
+    auto tx = document.find(DocxStyleReference(orderedStyles, "Tbx tx"));
     REQUIRE(tx != std::string::npos);
     CHECK(script < mb);
     CHECK(mb < tx);
     CHECK(document.find("<w:i/>") < script);
-    CHECK(document.find("<w:bidiVisual/>") != std::string::npos);
+    CHECK(document.find("<w:bidiVisual/>") == std::string::npos);
+    CHECK(document.find("<w:jc w:val=\"left\"/>") < document.find("</w:tblPr>"));
     CHECK(document.find("<w:jc w:val=\"right\"/>", script) < tx);
     profile.tiers[0].above = true;
     process.SetSettings(profile, process.Width());
@@ -1077,7 +1117,8 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX interlinear grids follow the source l
     REQUIRE(table != std::string::npos);
     CHECK(document.find(u8">\u05e9\u05de\u05e9 \u05d9\u05e8\u05d7 \u05db\u05d5\u05db\u05d1\u05d9\u05dd<") < table);
     CHECK(document.find("<w:bidi/>") < table);
-    CHECK(document.find("<w:bidiVisual/>") != std::string::npos);
+    CHECK(document.find("<w:bidiVisual/>") == std::string::npos);
+    CHECK(document.find("<w:jc w:val=\"left\"/>", table) < document.find("</w:tblPr>", table));
     profile.tiers[0].included = false;
     process.SetSettings(profile, process.Width());
     REQUIRE(process.Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
@@ -1095,12 +1136,48 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX interlinear grids follow the source l
     REQUIRE(process.Save(indices.pindRecordOwner(), nullptr, CDocxExport::Scope::Database,
         path.c_str(), bilingual.c_str()));
     document = ReadDocxXml(bilingual);
-    REQUIRE(document.find("<w:bidiVisual/>") != std::string::npos);
+    CHECK(document.find("<w:bidiVisual/>") == std::string::npos);
+    const auto tablePropertiesStart = document.find("<w:tblPr>");
+    const auto tablePropertiesEnd = document.find("</w:tblPr>", tablePropertiesStart);
+    REQUIRE(tablePropertiesEnd != std::string::npos);
+    CHECK(document.find("<w:jc w:val=\"left\"/>", tablePropertiesStart) < tablePropertiesEnd);
     REQUIRE(document.find(">kokhav<") != std::string::npos);
     REQUIRE(document.find(">-im<") != std::string::npos);
-    CHECK(document.find(">yareach<") < document.find(">-im<"));
-    CHECK(document.find(">-im<") < document.find(">kokhav<"));
+    CHECK(document.find(">kokhav<") < document.find(">-im<"));
+    CHECK(document.find(">-im<") < document.find(">yareach<"));
     CHECK(document.find(">kokhavim<") == std::string::npos);
+
+    auto clipboard = FormatClipboard(CRecordFormatter(processes, nullptr, profile).Format(*entry), profile, process.Width());
+    REQUIRE(clipboard.html.find("<table dir=\"ltr\"") != std::string::npos);
+    const auto stars = clipboard.html.find(u8">\u05db\u05d5\u05db\u05d1\u05d9\u05dd<");
+    const auto sunCell = clipboard.html.find(u8">\u05e9\u05de\u05e9<");
+    REQUIRE(stars != std::string::npos);
+    REQUIRE(sunCell != std::string::npos);
+    CHECK(stars < sunCell);
+    CHECK(clipboard.html.find("colspan=\"2\"") != std::string::npos);
+    CHECK(clipboard.html.find("padding-left:0.75pt;padding-right:0.75pt;") != std::string::npos);
+    CHECK(clipboard.html.find("text-align:start;") != std::string::npos);
+    CHECK(clipboard.html.find("align=\"right\"") != std::string::npos);
+    REQUIRE(clipboard.html.find(">kokhav<") != std::string::npos);
+    REQUIRE(clipboard.html.find(">-im<") != std::string::npos);
+    CHECK(clipboard.html.find(">kokhav<") < clipboard.html.find(">-im<"));
+    CHECK(clipboard.html.find(">-im<") < clipboard.html.find(">yareach<"));
+    CHECK(clipboard.html.find(">kokhavim<") == std::string::npos);
+    CHECK(clipboard.rtf.find("\\rtlrow\\taprtl") != std::string::npos);
+    CHECK(clipboard.rtf.find("\\clmgf") != std::string::npos);
+    CHECK(clipboard.rtf.find("\\clmrg") != std::string::npos);
+    CHECK(clipboard.rtf.find("\\rtlpar") != std::string::npos);
+    CHECK(clipboard.rtf.find("\\ltrpar\\qr") != std::string::npos);
+    CHECK(clipboard.rtf.find("Tbx mb;") != std::string::npos);
+    CHECK(clipboard.rtf.find("Tbx tx;") == std::string::npos);
+    auto count = [&](const std::string& control) {
+        size_t total = 0;
+        for (auto at = clipboard.rtf.find(control); at != std::string::npos;
+             at = clipboard.rtf.find(control, at + control.size()))
+            ++total;
+        return total;
+    };
+    CHECK(count("\\cellx") == count("\\cell\n"));
 }
 
 namespace {

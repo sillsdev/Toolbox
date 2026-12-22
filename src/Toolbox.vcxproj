@@ -252,10 +252,10 @@
       <DebugInformationFormat>EditAndContinue</DebugInformationFormat>
       <PreprocessorDefinitions>TEST_BUILD;UseCct;WIN32;_DEBUG;_WINDOWS;NO_DUMP;_MBCS;OBSTREAM_NOTES;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AssemblerListingLocation>$(IntDir)</AssemblerListingLocation>
-      <BrowseInformation>true</BrowseInformation>
+      <BrowseInformation>false</BrowseInformation>
       <PrecompiledHeaderOutputFile>.\SHW32.PCH</PrecompiledHeaderOutputFile>
       <ObjectFileName>$(IntDir)</ObjectFileName>
-      <ProgramDataBaseFileName>.\SHW32.PDB</ProgramDataBaseFileName>
+      <ProgramDataBaseFileName>$(IntDir)SHW32.PDB</ProgramDataBaseFileName>
       <StructMemberAlignment>4Bytes</StructMemberAlignment>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
@@ -342,6 +342,8 @@
     <ClCompile Include="RecordFormatter.cpp" />
     <ClCompile Include="DocxExport.cpp" />
     <ClCompile Include="DocxWriter.cpp" />
+    <ClCompile Include="ClipboardWriter.cpp" />
+    <ClCompile Include="RtfClipboardWriter.cpp" />
     <ClCompile Include="FormattingSettings.cpp" />
     <ClCompile Include="InterlinearLayout.cpp" />
     <ClCompile Include="FormattingProfile.cpp" />
@@ -499,6 +501,8 @@
     <ClInclude Include="RecordFormatter.h" />
     <ClInclude Include="DocxExport.h" />
     <ClInclude Include="DocxWriter.h" />
+    <ClInclude Include="ClipboardWriter.h" />
+    <ClInclude Include="RtfClipboardWriter.h" />
     <ClInclude Include="FormattingSettings.h" />
     <ClInclude Include="InterlinearLayout.h" />
     <ClInclude Include="FormattingProfile.h" />

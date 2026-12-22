@@ -27,9 +27,10 @@ std::vector<CInterlinearRow> InterlinearRows(const CFormattedBundle& words,
     const CInterlinearLine& line, const CFormattingProfile& profile);
 
 using CMeasureCell = std::function<int(const CFormattedField&)>;
+enum class LegacyText { Preserve, ConvertToUnicode };
 
 std::vector<CInterlinearLine> WrapInterlinear(const CFormattedBundle& words,
-    const CFormattingProfile& profile, int targetWidth);
+    const CFormattingProfile& profile, int targetWidth, LegacyText legacy = LegacyText::Preserve);
 std::vector<CInterlinearLine> WrapInterlinear(const CFormattedBundle& words,
     const CFormattingProfile& profile, int targetWidth,
     const CMeasureCell& measure);

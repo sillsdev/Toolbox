@@ -423,7 +423,7 @@ bool EditFormattingSettings(CDatabaseType& type, CWnd* parent, CFormattingProfil
 {
     if (!settings && !CDocxExport::ClipboardProcess(*type.pexpset()))
     {
-        parent->MessageBox(_T("Please add a DOCX export process using File > Export > Add before configuring formatted copy settings."),
+        parent->MessageBox(_T("Before configuring formatted copy, add a DOCX export process using File > Export > Add."),
                            _T("Formatted Copy Settings"), MB_OK | MB_ICONINFORMATION);
         return false;
     }

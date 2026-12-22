@@ -5,6 +5,8 @@
 #include "toolbox.h"
 #include "dlgs.h"
 #include "FormattingSettings.h"
+#include "ClipboardWriter.h"
+#include "DocxExport.h"
 #include "shw.h"
 
 #include "mainfrm.h"
@@ -99,6 +101,8 @@ BEGIN_MESSAGE_MAP(CShwView, CShwScrollView)
     ON_WM_MOUSEMOVE()
     ON_WM_SETCURSOR()
     ON_COMMAND(ID_EDIT_FORMATTED_SETTINGS, OnFormattedCopySettings)
+    ON_COMMAND(ID_EDIT_COPY_FORMATTED, OnCopyFormatted)
+    ON_UPDATE_COMMAND_UI(ID_EDIT_COPY_FORMATTED, OnUpdateCopyFormatted)
     ON_COMMAND(ID_EDIT_COPY, OnEditCopy)
     ON_UPDATE_COMMAND_UI(ID_EDIT_COPY, OnUpdateEditCopy)
     ON_COMMAND(ID_EDIT_CUT, OnEditCut)
@@ -2248,6 +2252,41 @@ BOOL CShwView::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
 void CShwView::OnFormattedCopySettings()
 {
     EditFormattingSettings(*ptyp(), this);
+}
+
+void CShwView::OnCopyFormatted()
+{
+    if (!m_prelCur || bTracking(eAnyText)) return;
+    auto type = ptyp();
+    auto process = CDocxExport::ClipboardProcess(*type->pexpset());
+    if (!process)
+    {
+        EditFormattingSettings(*type, this);
+        return;
+    }
+    const auto& profile = process->Settings();
+    CRecordFormatter formatter(type->pintprclst(), nullptr, profile);
+    CFormattedRecord record;
+    if (!m_bBrowsing && bSelecting(eAnyText))
+    {
+        CRecPos begin, end;
+        CopySelectionRange(begin, end);
+        record = formatter.FormatSelection(begin, end);
+    }
+    else
+        record = formatter.Format(*m_prelCur->prec());
+    if (record.empty()) return;
+    if (!FormatClipboard(record, profile, process->Width()).Publish(GetSafeHwnd()))
+        AfxMessageBox(_("Cannot copy formatted text to the clipboard."), MB_ICONEXCLAMATION);
+}
+
+void CShwView::OnUpdateCopyFormatted(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(m_prelCur && !bTracking(eAnyText)
+#ifdef ToolbarFindCombo
+        && !Shw_pcboFind()->bHasFocus()
+#endif
+    );
 }
 
 void CShwView::OnEditCopy()

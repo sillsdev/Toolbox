@@ -10,13 +10,32 @@ bool CFormattedField::IsComplete() const
 
 bool CFormattedField::StartsParagraph() const
 {
-    return role == ExampleRole::Translation || source.field->pmkr()->bParStyle();
+    return !inlineReference && (role == ExampleRole::Translation || source.field->pmkr()->bParStyle());
 }
 
 const Str8& ExportStyleName(const CMarker& marker)
 {
     const Str8& name = marker.sFieldName();
     return name.IsEmpty() || name == "*" ? marker.sMarker() : name;
+}
+
+std::string ExportUniqueStyleName(const CMarker* marker, const char* generated,
+    std::set<std::string>& usedNames)
+{
+    if (generated)
+    {
+        if (std::string(generated) == "AlphabeticDivider") return "Tbx Alphabetic Divider";
+        if (std::string(generated) == "ExampleNumber") return "Tbx Example Number";
+        return std::string("Tbx ") + generated;
+    }
+    std::string name = std::string("Tbx ") + (const char*)ExportStyleName(*marker);
+    // Word shares a name space for paragraph and character styles. Reserve
+    // Toolbox's generated paragraph styles as well as unique marker names.
+    const auto base = name;
+    for (int n = 2; name == "Tbx Alphabetic Divider" || name == "Tbx Example Number" ||
+         !usedNames.insert(name).second; ++n)
+        name = base + " " + std::to_string(n);
+    return name;
 }
 
 CFormattedField FormatField(CFieldSpan selection)
@@ -100,7 +119,7 @@ CFormattedField FormatField(CFieldSpan selection)
 }
 
 
-std::vector<CDisplayRun> CFormattedField::DisplayRuns() const
+std::vector<CDisplayRun> CFormattedField::DisplayRuns(bool convertLegacy) const
 {
     std::vector<CDisplayRun> result;
     auto append = [&](const CMarker* style, const std::string& text) {
@@ -111,6 +130,22 @@ std::vector<CDisplayRun> CFormattedField::DisplayRuns() const
             result.push_back({style, text});
     };
     const auto base = source.field->pmkr();
+    // Only convert source bytes. Generated punctuation is already UTF-8.
+    auto appendSource = [&](const CMarker* style, const std::string& text) {
+        const auto language = style->plng();
+        if (!convertLegacy || !language || language->bUnicodeLang() || text.empty())
+        {
+            append(style, text);
+            return;
+        }
+        int chars = MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        std::wstring wide(chars, L'\0');
+        MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), wide.data(), chars);
+        int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), chars, nullptr, 0, nullptr, nullptr);
+        std::string utf8(bytes, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, wide.data(), chars, utf8.data(), bytes, nullptr, nullptr);
+        append(style, utf8);
+    };
     append(base, prefix);
     size_t offset = 0;
     bool closeInserted = false;
@@ -125,13 +160,13 @@ std::vector<CDisplayRun> CFormattedField::DisplayRuns() const
             if (!closeInserted && suffixOffset >= offset && suffixOffset < offset + length)
             {
                 size_t split = suffixOffset - offset;
-                append(run.style, std::string(data + run.source.begin, split));
+                appendSource(run.style, std::string(data + run.source.begin, split));
                 append(base, suffix);
-                append(run.style, std::string(data + run.source.begin + split, length - split));
+                appendSource(run.style, std::string(data + run.source.begin + split, length - split));
                 closeInserted = true;
             }
             else
-                append(run.style, std::string(data + run.source.begin, length));
+                appendSource(run.style, std::string(data + run.source.begin, length));
             offset += length;
             continue;
         }
@@ -153,7 +188,24 @@ std::vector<CDisplayRun> CFormattedField::DisplayRuns() const
             boundary = affix;
             visible += c;
         }
-        append(run.style, visible);
+        appendSource(run.style, visible);
+    }
+    // Trailing field whitespace is source formatting, including blank lines
+    // before the next marker. Keep explicit selection boundaries within a field
+    // and leave internal spaces and line breaks intact.
+    if (source.end == source.field->GetLength())
+    {
+        while (!result.empty())
+        {
+            auto& text = result.back().text;
+            const auto last = text.find_last_not_of(" \t\r\n");
+            if (last != std::string::npos)
+            {
+                text.resize(last + 1);
+                break;
+            }
+            result.pop_back();
+        }
     }
     if (!closeInserted)
         append(base, suffix);

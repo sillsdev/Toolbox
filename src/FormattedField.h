@@ -2,6 +2,7 @@
 
 #include "InterlinearStructure.h"
 #include <string>
+#include <set>
 
 // Source ranges stay valid until the original record is edited.
 struct CFormattedRun
@@ -29,8 +30,9 @@ struct CFormattedField
     bool normalizeSpacing = false;
     bool italic = false;
     ExampleRole role = ExampleRole::None;
+    bool inlineReference = false; // Reference moved to the end of a translation paragraph.
 
-    std::vector<CDisplayRun> DisplayRuns() const;
+    std::vector<CDisplayRun> DisplayRuns(bool convertLegacy = false) const;
     bool IsComplete() const;
     bool StartsParagraph() const;
 };
@@ -39,4 +41,6 @@ struct CFormattedField
 CFormattedField FormatField(CFieldSpan selection);
 class Str8;
 const Str8& ExportStyleName(const CMarker& marker);
+std::string ExportUniqueStyleName(const CMarker* marker, const char* generated,
+    std::set<std::string>& usedNames);
 

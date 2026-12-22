@@ -59,13 +59,13 @@ std::vector<CInterlinearRow> InterlinearRows(const CFormattedBundle& words,
 }
 
 namespace {
-int MeasureCellTwips(HDC dc, const CFormattedField& cell)
+int MeasureCellTwips(HDC dc, const CFormattedField& cell, bool convertLegacy)
 {
     if (!dc)
         return 0;
     int twips = 0;
     const int dpi = ::GetDeviceCaps(dc, LOGPIXELSY);
-    for (const auto& run : cell.DisplayRuns())
+    for (const auto& run : cell.DisplayRuns(convertLegacy))
     {
         const int length = static_cast<int>(run.text.size());
         std::wstring text(length, L'\0');
@@ -178,13 +178,13 @@ std::vector<CInterlinearLine> WrapInterlinear(const CFormattedBundle& words,
 }
 
 std::vector<CInterlinearLine> WrapInterlinear(const CFormattedBundle& words,
-    const CFormattingProfile& profile, int targetWidth)
+    const CFormattingProfile& profile, int targetWidth, LegacyText legacy)
 {
     // Reuse one screen-compatible device context across all cells in this bundle.
     std::unique_ptr<std::remove_pointer_t<HDC>, decltype(&::DeleteDC)>
         context(::CreateCompatibleDC(nullptr), ::DeleteDC);
     return WrapInterlinear(words, profile, targetWidth, [&](const CFormattedField& cell) {
-        return MeasureCellTwips(context.get(), cell);
+        return MeasureCellTwips(context.get(), cell, legacy == LegacyText::ConvertToUnicode);
     });
 }
 

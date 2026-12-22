@@ -1,6 +1,8 @@
 #include "test_common.h"
 #include "InterlinearLayout.h"
 #include "DocxWriter.h"
+#include "ClipboardWriter.h"
+#include "font.h"
 #include <atlbase.h>
 #include "crecpos.h"
 #include "obstream.h"
@@ -145,12 +147,42 @@ TEST_CASE_FIXTURE(ExampleProfile, "Paper profile moves complete references after
     CHECK(moved.source.field == record.pfldFirst());
     CHECK(moved.prefix == "(");
     CHECK(moved.suffix == ")");
+    CHECK_FALSE(moved.StartsParagraph());
+    auto clipboard = FormatClipboard(result, profile, 9360);
+    CHECK(clipboard.text.find(L" (A7)") != std::wstring::npos);
+    CHECK(clipboard.text.find(L"\r\n(A7)") == std::wstring::npos);
+    const auto translationAt = clipboard.html.find("Already quoted.");
+    const auto referenceAt = clipboard.html.find("(A7)");
+    REQUIRE(translationAt != std::string::npos);
+    REQUIRE(referenceAt != std::string::npos);
+    CHECK(translationAt < referenceAt);
+    CHECK(clipboard.html.find("</p>", translationAt) > referenceAt);
     auto range = formatter.FormatSelection(CRecPos(0, record.pfldFirst(), &record),
         CRecPos(2, record.pfldFirstWithMarker(translation), &record));
     REQUIRE(range.size() == 4);
     CHECK(std::get<CFormattedField>(range.front()).source.field == record.pfldFirst());
+    CHECK(std::get<CFormattedField>(range.front()).StartsParagraph());
     CHECK(std::get<CFormattedField>(range.back()).prefix.empty());
     CHECK(record.pfldFirst()->sContents() == "A7");
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Trailing source line breaks do not separate reference from translation")
+{
+    CRecord example(new CField(reference, "2 \n"));
+    example.Add(new CField(text, "sun"));
+    example.Add(new CField(parts, "sun"));
+    example.Add(new CField(gloss, "SUN"));
+    example.Add(new CField(translation, "sun, moon, and stars\n \t\n"));
+    profile.referencePosition = CFormattingProfile::Reference::AfterTranslation;
+    profile.excludedMarkers.Empty();
+    profile.parenthesizeReference = true;
+    auto result = CRecordFormatter(nullptr, nullptr, profile).Format(example);
+    auto clipboard = FormatClipboard(result, profile, 9360);
+    CHECK(clipboard.text.find(L"\u2018sun, moon, and stars\u2019 (2)") != std::wstring::npos);
+    CHECK(clipboard.html.find("<br>") == std::string::npos);
+    CHECK(clipboard.rtf.find("\\line ") == std::string::npos);
+    CHECK(clipboard.rtf.find("\\u8216?sun, moon, and stars\\u8217?") != std::string::npos);
+    CHECK(example.pfldLast()->sContents() == "sun, moon, and stars\n \t\n");
 }
 
 TEST_CASE_FIXTURE(ExampleProfile, "Interlinear layout wraps aligned words and retains oversized words")
@@ -361,5 +393,93 @@ TEST_CASE_FIXTURE(ExampleProfile, "DOCX packages formatted records as an editabl
     CHECK(bytes.find("word/document.xml") != std::string::npos);
     CHECK(bytes.find("[Content_Types].xml") != std::string::npos);
     CHECK(bytes.find("_rels/.rels") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard HTML offsets count UTF-8 bytes and text preserves paragraphs")
+{
+    auto note = markers.pmkrAdd_MarkAsNew("note");
+    CRecord heading(new CField(note, u8"Rain & sky <test>\ncaf\u00e9 \U0001f30d"));
+    auto result = CRecordFormatter(nullptr).Format(heading);
+    auto clipboard = FormatClipboard(result, profile, 9360);
+    auto offset = [&](const std::string& label) {
+        return std::stoul(clipboard.html.substr(clipboard.html.find(label) + label.size(), 10));
+    };
+    const auto first = offset("StartFragment:");
+    const auto last = offset("EndFragment:");
+    CHECK(offset("StartHTML:") == clipboard.html.find("<html>"));
+    CHECK(offset("EndHTML:") == clipboard.html.size());
+    CHECK(first == clipboard.html.find("<!--StartFragment-->") + 20);
+    CHECK(last == clipboard.html.find("<!--EndFragment-->"));
+    auto fragment = clipboard.html.substr(first, last - first);
+    CHECK(fragment.find("Rain &amp; sky &lt;test&gt;<br>") != std::string::npos);
+    CHECK(fragment.find(u8"caf\u00e9 \U0001f30d") != std::string::npos);
+    CHECK(clipboard.text == L"Rain & sky <test>\r\ncaf\u00e9 \U0001f30d");
+    CHECK(clipboard.rtf.find("{\\rtf1") == 0);
+    CHECK(clipboard.rtf.find("Rain & sky <test>\\line caf\\u233? \\u-10180?\\u-8435?") != std::string::npos);
+
+    const auto blocks = CRecordFormatter(nullptr, nullptr, profile).Format(record);
+    auto formatted = FormatClipboard(blocks, profile, 9360);
+    CHECK(formatted.html.find("<table dir=\"ltr\"") != std::string::npos);
+    CHECK(formatted.html.find("<col width=\"") != std::string::npos);
+    CHECK(formatted.html.find("padding-left:0.75pt;padding-right:0.75pt;") != std::string::npos);
+    const auto lines = WrapInterlinear(std::get<CFormattedBundle>(blocks.front()), profile, 9280,
+        LegacyText::ConvertToUnicode);
+    REQUIRE_FALSE(lines.empty());
+    REQUIRE(lines.front().columns.size() > 1);
+    const int width = lines.front().columns.front().front() + profile.wordGapTwips;
+    const auto pixels = std::to_string((width + 14) / 15);
+    const auto contentPixels = std::to_string((width - 30 + 14) / 15);
+    CHECK(formatted.html.find("<col width=\"" + pixels + "\"") != std::string::npos);
+    CHECK(formatted.html.find("<td dir=\"ltr\" colspan=\"1\" width=\"" + contentPixels + "\"") != std::string::npos);
+    const int cssWidth = __max(15, width - 30 - 270);
+    const auto cssPoints = std::to_string(cssWidth / 20) + "." +
+        std::to_string(100 + (cssWidth % 20) * 5).substr(1) + "pt";
+    CHECK(formatted.html.find("style=\"width:" + cssPoints + ";border:none;padding:0;") != std::string::npos);
+    CHECK(formatted.html.find("nowrap=\"nowrap\"") != std::string::npos);
+    CHECK(formatted.html.find("font-style:italic;") != std::string::npos);
+    CHECK(formatted.rtf.find("{\\stylesheet") != std::string::npos);
+    CHECK(formatted.rtf.find("Tbx mb;") != std::string::npos);
+    CHECK(formatted.rtf.find("Tbx ge;") != std::string::npos);
+    CHECK(formatted.rtf.find("ExampleMb;") == std::string::npos);
+    CHECK(formatted.rtf.find("ExampleGe;") == std::string::npos);
+    CHECK(formatted.rtf.find("\\trowd\\trgaph0") != std::string::npos);
+    CHECK(formatted.rtf.find("\\intbl") != std::string::npos);
+    CHECK(formatted.text.find(L"rain\tstop-s") != std::wstring::npos);
+    CHECK(formatted.text.find(L"RAIN\tSTOP-3") != std::wstring::npos);
+    CHECK(formatted.text.find(L"\u2018It stops\r\nraining.\u2019") != std::wstring::npos);
+
+    auto selected = CRecordFormatter(nullptr).FormatSelection(CRecPos(5, heading.pfldFirst(), &heading),
+        CRecPos(10, heading.pfldFirst(), &heading));
+    CHECK(FormatClipboard(selected, profile, 9360).text == L"& sky");
+}
+
+TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard RTF repeats named style font properties")
+{
+    auto note = markers.pmkrAdd_MarkAsNew("note");
+    auto em = markers.pmkrAdd_MarkAsNew("em");
+    CMarker_Test::SetCharacterStyle(em);
+    CFontDef paragraphFont("Arial", 14, TRUE), characterFont("Courier New", 11, TRUE);
+    paragraphFont.plf()->lfWeight = FW_BOLD;
+    characterFont.plf()->lfItalic = TRUE;
+    note->SetFont(&paragraphFont);
+    em->SetFont(&characterFont);
+    CRecord example(new CField(note, "Before |em{inside} after"));
+    const auto rtf = FormatClipboard(CRecordFormatter(nullptr).Format(example), profile, 9360).rtf;
+
+    const auto paragraphStart = rtf.find("\\snext1\\f1");
+    const auto paragraphEnd = rtf.find(" Tbx note;", paragraphStart);
+    REQUIRE(paragraphStart != std::string::npos);
+    REQUIRE(paragraphEnd != std::string::npos);
+    const auto paragraphProperties = rtf.substr(paragraphStart + 7, paragraphEnd - paragraphStart - 7);
+    CHECK(paragraphProperties.find("\\fs") != std::string::npos);
+    CHECK(rtf.find("\\pard\\plain\\s1" + paragraphProperties) != std::string::npos);
+
+    const auto characterStart = rtf.find("\\additive\\f2");
+    const auto characterEnd = rtf.find(" Tbx em;", characterStart);
+    REQUIRE(characterStart != std::string::npos);
+    REQUIRE(characterEnd != std::string::npos);
+    const auto characterProperties = rtf.substr(characterStart + 9, characterEnd - characterStart - 9);
+    CHECK(characterProperties.find("\\fs") != std::string::npos);
+    CHECK(rtf.find("{\\cs2" + characterProperties) != std::string::npos);
 }
 
