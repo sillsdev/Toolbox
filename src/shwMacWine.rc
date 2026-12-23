@@ -103,7 +103,7 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Cu&t\tAlt+X",                 ID_EDIT_CUT
         MENUITEM "&Copy\tAlt+C",                ID_EDIT_COPY
-        MENUITEM "Copy &Formatted\tCtrl+Shift+C", ID_EDIT_COPY_FORMATTED
+        MENUITEM "Copy Text Only\tCtrl+Shift+C", ID_EDIT_COPY_TEXT_ONLY
         MENUITEM "Formatted Copy Settin&gs...", ID_EDIT_FORMATTED_SETTINGS
         MENUITEM "&Paste\tAlt+V",               ID_EDIT_PASTE
         MENUITEM SEPARATOR
@@ -256,7 +256,7 @@ BEGIN
     "B",            ID_DEBUG_BRIAN,         VIRTKEY, SHIFT, CONTROL, ALT, 
                                                     NOINVERT
     "C",            ID_EDIT_COPY,           VIRTKEY, CONTROL, NOINVERT
-    "C",            ID_EDIT_COPY_FORMATTED, VIRTKEY, SHIFT, CONTROL, NOINVERT
+    "C",            ID_EDIT_COPY_TEXT_ONLY, VIRTKEY, SHIFT, CONTROL, NOINVERT
     "K",            ID_DEBUG_KAREN,         VIRTKEY, SHIFT, CONTROL, ALT, 
                                                     NOINVERT
     "M",            ID_LOCK_LEVEL,          VIRTKEY, SHIFT, CONTROL, ALT, 
@@ -285,7 +285,7 @@ BEGIN
     "B",            ID_DEBUG_BRINGIN,       VIRTKEY, SHIFT, CONTROL, 
                                                     NOINVERT
     "C",            ID_EDIT_COPY,           VIRTKEY, CONTROL, NOINVERT
-    "C",            ID_EDIT_COPY_FORMATTED, VIRTKEY, SHIFT, CONTROL, NOINVERT
+    "C",            ID_EDIT_COPY_TEXT_ONLY, VIRTKEY, SHIFT, CONTROL, NOINVERT
     "E",            ID_EDIT_INSERT_FIELD,   VIRTKEY, CONTROL, NOINVERT
     "F",            ID_EDIT_FIND,           VIRTKEY, ALT, NOINVERT
     "F",            ID_ACTIVATE_FILTER_COMBO, VIRTKEY, SHIFT, CONTROL, 
@@ -387,7 +387,7 @@ END
 
 STRINGTABLE DISCARDABLE 
 BEGIN
-    ID_EDIT_COPY            "\nCopy (Alt+C)"
+    ID_EDIT_COPY            "Copy the selection or current record with formatting when available\nCopy (Alt+C)"
     ID_EDIT_CUT             "\nCut (Alt+X)"
     ID_EDIT_FIND            "\nFind (Alt+F)"
     ID_EDIT_PASTE           "\nPaste (Alt+V)"

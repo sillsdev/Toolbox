@@ -411,6 +411,9 @@ TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard HTML offsets count UTF-8 
     CHECK(first == clipboard.html.find("<!--StartFragment-->") + 20);
     CHECK(last == clipboard.html.find("<!--EndFragment-->"));
     auto fragment = clipboard.html.substr(first, last - first);
+    CHECK(clipboard.html.find("p.Tbxnote{mso-style-name:\"Tbx note\";mso-style-type:paragraph;") < first);
+    CHECK(fragment.find("class=\"Tbxnote\"") != std::string::npos);
+    CHECK(fragment.find("data-ccp-parastyle=\"Tbx note\" data-ccp-parastyle-defn=") != std::string::npos);
     CHECK(fragment.find("Rain &amp; sky &lt;test&gt;<br>") != std::string::npos);
     CHECK(fragment.find(u8"caf\u00e9 \U0001f30d") != std::string::npos);
     CHECK(clipboard.text == L"Rain & sky <test>\r\ncaf\u00e9 \U0001f30d");
@@ -437,6 +440,13 @@ TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard HTML offsets count UTF-8 
     CHECK(formatted.html.find("style=\"width:" + cssPoints + ";border:none;padding:0;") != std::string::npos);
     CHECK(formatted.html.find("nowrap=\"nowrap\"") != std::string::npos);
     CHECK(formatted.html.find("font-style:italic;") != std::string::npos);
+    CHECK(formatted.html.find("p.Tbxmb{mso-style-name:\"Tbx mb\";mso-style-type:paragraph;") != std::string::npos);
+    CHECK(formatted.html.find("class=\"Tbxmb\"") != std::string::npos);
+    CHECK(formatted.html.find("p.Tbxge{mso-style-name:\"Tbx ge\";mso-style-type:paragraph;") != std::string::npos);
+    CHECK(formatted.html.find("class=\"Tbxge\"") != std::string::npos);
+    CHECK(formatted.html.find("p.TbxExampleNumber{mso-style-name:\"Tbx Example Number\";mso-style-type:paragraph;") != std::string::npos);
+    CHECK(formatted.html.find("class=\"TbxExampleNumber\"") != std::string::npos);
+    CHECK(formatted.html.find("data-ccp-parastyle=\"Tbx Example Number\" data-ccp-parastyle-defn=") != std::string::npos);
     CHECK(formatted.rtf.find("{\\stylesheet") != std::string::npos);
     CHECK(formatted.rtf.find("Tbx mb;") != std::string::npos);
     CHECK(formatted.rtf.find("Tbx ge;") != std::string::npos);
@@ -453,7 +463,7 @@ TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard HTML offsets count UTF-8 
     CHECK(FormatClipboard(selected, profile, 9360).text == L"& sky");
 }
 
-TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard RTF repeats named style font properties")
+TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard HTML and RTF include named style font properties")
 {
     auto note = markers.pmkrAdd_MarkAsNew("note");
     auto em = markers.pmkrAdd_MarkAsNew("em");
@@ -464,21 +474,52 @@ TEST_CASE_FIXTURE(ExampleProfile, "Formatted clipboard RTF repeats named style f
     note->SetFont(&paragraphFont);
     em->SetFont(&characterFont);
     CRecord example(new CField(note, "Before |em{inside} after"));
-    const auto rtf = FormatClipboard(CRecordFormatter(nullptr).Format(example), profile, 9360).rtf;
+    const auto clipboard = FormatClipboard(CRecordFormatter(nullptr).Format(example), profile, 9360);
+    const auto& rtf = clipboard.rtf;
 
-    const auto paragraphStart = rtf.find("\\snext1\\f1");
+    const auto& html = clipboard.html;
+    CHECK(html.find("p.Tbxnote{mso-style-name:\"Tbx note\";mso-style-type:paragraph;font-family:'Arial';font-weight:bold;") != std::string::npos);
+    CHECK(html.find("span.Tbxem{mso-style-name:\"Tbx em\";mso-style-type:character;font-family:'Courier New';") != std::string::npos);
+    CHECK(html.find("<p dir=\"ltr\" class=\"Tbxnote\" style=") != std::string::npos);
+    CHECK(html.find("<span dir=\"ltr\" class=\"Tbxem\" style=") != std::string::npos);
+    CHECK(html.find("mso-bidi-font-family:'Arial';mso-fareast-font-family:'Arial';") != std::string::npos);
+    CHECK(html.find("mso-bidi-font-family:'Courier New';mso-fareast-font-family:'Courier New';") != std::string::npos);
+    CHECK(html.find("mso-bidi-font-size:") != std::string::npos);
+    const auto paraReference = html.find("data-ccp-parastyle=\"Tbx note\"");
+    REQUIRE(paraReference != std::string::npos);
+    const auto paraDefinition = html.find("data-ccp-parastyle-defn=", paraReference);
+    REQUIRE(paraDefinition != std::string::npos);
+    CHECK(paraDefinition == html.rfind("data-ccp-parastyle-defn="));
+    CHECK(html.find("469775450,&quot;Tbx note&quot;", paraDefinition) != std::string::npos);
+    CHECK(html.find("469777841,&quot;Arial&quot;", paraDefinition) != std::string::npos);
+    CHECK(html.find("134224900,&quot;true&quot;", paraDefinition) != std::string::npos);
+    const auto charReference = html.find("data-ccp-charstyle=\"Tbx em\"");
+    REQUIRE(charReference != std::string::npos);
+    const auto charDefinition = html.find("data-ccp-charstyle-defn=", charReference);
+    REQUIRE(charDefinition != std::string::npos);
+    CHECK(charDefinition == html.rfind("data-ccp-charstyle-defn="));
+    CHECK(html.find("469775450,&quot;Tbx em&quot;", charDefinition) != std::string::npos);
+    CHECK(html.find("469777841,&quot;Courier New&quot;", charDefinition) != std::string::npos);
+    CHECK(html.find("data-ccp-parastyle=\"Tbx note\" data-ccp-charstyle=\"Tbx em\"") != std::string::npos);
+
+    const auto paragraphStart = rtf.find("\\snext1\\rtlch\\fcs1\\af1");
     const auto paragraphEnd = rtf.find(" Tbx note;", paragraphStart);
     REQUIRE(paragraphStart != std::string::npos);
     REQUIRE(paragraphEnd != std::string::npos);
     const auto paragraphProperties = rtf.substr(paragraphStart + 7, paragraphEnd - paragraphStart - 7);
+    CHECK(paragraphProperties.find("\\rtlch\\fcs1\\af1\\afs") == 0);
+    CHECK(paragraphProperties.find("\\ltrch\\fcs0\\f1\\fs") != std::string::npos);
+    CHECK(paragraphProperties.find("\\dbch\\af1") != std::string::npos);
     CHECK(paragraphProperties.find("\\fs") != std::string::npos);
     CHECK(rtf.find("\\pard\\plain\\s1" + paragraphProperties) != std::string::npos);
 
-    const auto characterStart = rtf.find("\\additive\\f2");
+    const auto characterStart = rtf.find("\\additive\\rtlch\\fcs1\\af2");
     const auto characterEnd = rtf.find(" Tbx em;", characterStart);
     REQUIRE(characterStart != std::string::npos);
     REQUIRE(characterEnd != std::string::npos);
     const auto characterProperties = rtf.substr(characterStart + 9, characterEnd - characterStart - 9);
+    CHECK(characterProperties.find("\\rtlch\\fcs1\\af2\\afs") == 0);
+    CHECK(characterProperties.find("\\ltrch\\fcs0\\f2\\fs") != std::string::npos);
     CHECK(characterProperties.find("\\fs") != std::string::npos);
     CHECK(rtf.find("{\\cs2" + characterProperties) != std::string::npos);
 }

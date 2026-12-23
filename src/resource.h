@@ -919,7 +919,7 @@
 #define IDC_UseInternalKeyboard         1972
 #define IDC_Copyright                   1973
 #define ID_EDIT_FORMATTED_SETTINGS      32854
-#define ID_EDIT_COPY_FORMATTED          32855
+#define ID_EDIT_COPY_TEXT_ONLY          32855
 #define IDD_FORMATTED_SETTINGS          497
 #define IDS_FILSET_TITLE                61264
 #define IDS_MKRSET_TITLE                61266

@@ -2518,20 +2518,29 @@ void CShwView::CopySelectionRange(CRecPos& rpsBeg, CRecPos& rpsEnd)
 BOOL CShwView::bEditCopy()
 {
     ASSERT( bSelecting( eAnyText ) );
+    CRecPos rpsBeg, rpsEnd;
+    Str8 sSel;
+    if ( !bCopySelectionText(rpsBeg, rpsEnd, sSel) )
+        return FALSE;
+    return bPublishTextCopy(sSel, rpsBeg.pfld->plng()->bUnicodeLang());
+}
+
+BOOL CShwView::bCopySelectionText(CRecPos& rpsBeg, CRecPos& rpsEnd, Str8& sSel)
+{
+    CopySelectionRange(rpsBeg, rpsEnd);
+    BOOL bCopyFirstMkr = rpsBeg.iChar == 0 && bSelecting( eLines|eFields );
+    return bCopy(rpsBeg, rpsEnd, sSel, bCopyFirstMkr);
+}
+
+BOOL CShwView::bPublishTextCopy(const Str8& sSel, BOOL bUnicode)
+{
     if ( !OpenClipboard() )
         return FALSE;
-    ::EmptyClipboard();
-
-    CRecPos rpsBeg, rpsEnd;
-    CopySelectionRange(rpsBeg, rpsEnd);
-
-    Str8 sSel;
-    BOOL bCopyFirstMkr = rpsBeg.iChar == 0 && bSelecting( eLines|eFields );
-    if ( !bCopy( rpsBeg, rpsEnd, sSel, bCopyFirstMkr ) )
-        {
+    if ( !::EmptyClipboard() )
+    {
         ::CloseClipboard();
         return FALSE;
-        }
+    }
 	m_strCopied = sSel; // 1.2km
 
     // tell the clipboard that we support 3 formats: 1) our internal (UTF-8-capable) format
@@ -2541,7 +2550,7 @@ BOOL CShwView::bEditCopy()
     //  WM_RENDERFORMAT message when a user (maybe Toolbox itself) asks us for a format.
     SetClipboardData( Shw_papp()->TlbxClipBdFormat(), 0 );
     OnRenderFormat(Shw_papp()->TlbxClipBdFormat()); // 1.1bp Fix bug of copy failing in various situations
-	if ( rpsBeg.pfld->plng()->bUnicodeLang() ) // 1.0eb Fix bug of failing to paste uppper ANSI correctly into Word. Word was interpreting it as Unicode, which it isn't.
+	if ( bUnicode ) // 1.0eb Fix bug of failing to paste uppper ANSI correctly into Word. Word was interpreting it as Unicode, which it isn't.
 		{
 		SetClipboardData( CF_UNICODETEXT, 0 );
 		OnRenderFormat(CF_UNICODETEXT); // 1.1bp Fix bug of copy failing in various situations

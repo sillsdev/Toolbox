@@ -101,8 +101,8 @@ BEGIN_MESSAGE_MAP(CShwView, CShwScrollView)
     ON_WM_MOUSEMOVE()
     ON_WM_SETCURSOR()
     ON_COMMAND(ID_EDIT_FORMATTED_SETTINGS, OnFormattedCopySettings)
-    ON_COMMAND(ID_EDIT_COPY_FORMATTED, OnCopyFormatted)
-    ON_UPDATE_COMMAND_UI(ID_EDIT_COPY_FORMATTED, OnUpdateCopyFormatted)
+    ON_COMMAND(ID_EDIT_COPY_TEXT_ONLY, OnEditCopyTextOnly)
+    ON_UPDATE_COMMAND_UI(ID_EDIT_COPY_TEXT_ONLY, OnUpdateEditCopyTextOnly)
     ON_COMMAND(ID_EDIT_COPY, OnEditCopy)
     ON_UPDATE_COMMAND_UI(ID_EDIT_COPY, OnUpdateEditCopy)
     ON_COMMAND(ID_EDIT_CUT, OnEditCut)
@@ -2254,42 +2254,76 @@ void CShwView::OnFormattedCopySettings()
     EditFormattingSettings(*ptyp(), this);
 }
 
-void CShwView::OnCopyFormatted()
+void CShwView::OnEditCopy()
 {
+#ifdef ToolbarFindCombo
+    if (Shw_pcboFind()->bHasFocus())
+    {
+        Shw_pcboFind()->Copy();
+        return;
+    }
+#endif
     if (!m_prelCur || bTracking(eAnyText)) return;
+    const bool selected = !m_bBrowsing && bSelecting(eAnyText);
     auto type = ptyp();
     auto process = CDocxExport::ClipboardProcess(*type->pexpset());
     if (!process)
     {
-        EditFormattingSettings(*type, this);
+        if (selected) bEditCopy();
         return;
     }
     const auto& profile = process->Settings();
     CRecordFormatter formatter(type->pintprclst(), nullptr, profile);
     CFormattedRecord record;
-    if (!m_bBrowsing && bSelecting(eAnyText))
+    Str8 original;
+    CRecPos begin, end;
+    if (selected)
     {
-        CRecPos begin, end;
-        CopySelectionRange(begin, end);
+        if (!bCopySelectionText(begin, end, original)) return;
         record = formatter.FormatSelection(begin, end);
     }
     else
-        record = formatter.Format(*m_prelCur->prec());
-    if (record.empty()) return;
-    if (!FormatClipboard(record, profile, process->Width()).Publish(GetSafeHwnd()))
+    {
+        auto current = m_prelCur->prec();
+        auto first = current->pfldFirst();
+        auto last = current->pfldLast();
+        if (!first || !last) return;
+        begin = CRecPos(0, first, current);
+        end = CRecPos(last->GetLength(), last, current);
+        if (!bCopy(begin, end, original, TRUE)) return;
+        record = formatter.Format(*current);
+    }
+    const BOOL unicode = begin.pfld->plng()->bUnicodeLang();
+    // A profile can exclude every selected field. Ordinary Copy must still
+    // make that original selection available for pasting.
+    if (record.empty())
+    {
+        bPublishTextCopy(original, unicode);
+        return;
+    }
+    if (!FormatClipboard(record, profile, process->Width()).Publish(
+        GetSafeHwnd(), Shw_papp()->TlbxClipBdFormat(), original))
+    {
+        bPublishTextCopy(original, unicode);
         AfxMessageBox(_("Cannot copy formatted text to the clipboard."), MB_ICONEXCLAMATION);
+    }
 }
 
-void CShwView::OnUpdateCopyFormatted(CCmdUI* pCmdUI)
+void CShwView::OnUpdateEditCopy(CCmdUI* pCmdUI)
 {
-    pCmdUI->Enable(m_prelCur && !bTracking(eAnyText)
 #ifdef ToolbarFindCombo
-        && !Shw_pcboFind()->bHasFocus()
+    if (Shw_pcboFind()->bHasFocus())
+    {
+        pCmdUI->Enable(TRUE);
+        return;
+    }
 #endif
-    );
+    pCmdUI->Enable(m_prelCur && !bTracking(eAnyText) &&
+        ((!m_bBrowsing && bSelecting(eAnyText)) ||
+            CDocxExport::ClipboardProcess(*ptyp()->pexpset())));
 }
 
-void CShwView::OnEditCopy()
+void CShwView::OnEditCopyTextOnly()
 {
 #ifdef ToolbarFindCombo // 1.4yq
     if ( Shw_pcboFind()->bHasFocus() ) // find combo edit has focus
@@ -2298,10 +2332,11 @@ void CShwView::OnEditCopy()
         return;
         }
 #endif // ToolbarFindCombo // 1.4yq
-    bEditCopy();
+    if (m_prelCur && !m_bBrowsing && bSelecting(eAnyText) && !bTracking(eAnyText))
+        bEditCopy();
 }
 
-void CShwView::OnUpdateEditCopy(CCmdUI* pCmdUI)
+void CShwView::OnUpdateEditCopyTextOnly(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable( ( m_prelCur && bSelecting( eAnyText ) && !bTracking( eAnyText ) && !m_bBrowsing )
 #ifdef ToolbarFindCombo // 1.4yq

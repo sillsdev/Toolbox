@@ -1163,7 +1163,17 @@ TEST_CASE_FIXTURE(DictionaryProject, "DOCX interlinear grids follow the source l
     CHECK(clipboard.html.find(">kokhav<") < clipboard.html.find(">-im<"));
     CHECK(clipboard.html.find(">-im<") < clipboard.html.find(">yareach<"));
     CHECK(clipboard.html.find(">kokhavim<") == std::string::npos);
-    CHECK(clipboard.rtf.find("\\rtlrow\\taprtl") != std::string::npos);
+    CHECK(clipboard.rtf.find("\\ltrrow") != std::string::npos);
+    CHECK(clipboard.rtf.find("\\rtlrow") == std::string::npos);
+    CHECK(clipboard.rtf.find("\\taprtl") == std::string::npos);
+    const auto rtfKokhav = clipboard.rtf.find("kokhav}");
+    const auto rtfSuffix = clipboard.rtf.find("-im}");
+    const auto rtfYareach = clipboard.rtf.find("yareach}");
+    REQUIRE(rtfKokhav != std::string::npos);
+    REQUIRE(rtfSuffix != std::string::npos);
+    REQUIRE(rtfYareach != std::string::npos);
+    CHECK(rtfKokhav < rtfSuffix);
+    CHECK(rtfSuffix < rtfYareach);
     CHECK(clipboard.rtf.find("\\clmgf") != std::string::npos);
     CHECK(clipboard.rtf.find("\\clmrg") != std::string::npos);
     CHECK(clipboard.rtf.find("\\rtlpar") != std::string::npos);

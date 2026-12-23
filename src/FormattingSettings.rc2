@@ -43,6 +43,6 @@ END
 
 STRINGTABLE
 BEGIN
-    ID_EDIT_COPY_FORMATTED "Copy the selection or current record with formatting\nCopy Formatted"
+    ID_EDIT_COPY_TEXT_ONLY "Copy the original selected text without formatting\nCopy Text Only"
     ID_EDIT_FORMATTED_SETTINGS "Choose formatting for copied examples and dictionary entries\nFormatted Copy Settings"
 END

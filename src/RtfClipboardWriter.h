@@ -6,15 +6,21 @@
 // Serialize the same paragraphs and cells traversed by ClipboardWriter.
 class CRtfClipboardWriter
 {
-    std::string body, rowDefinition, rowBody, cellParagraph;
+    struct Cell
+    {
+        std::vector<int> widths;
+        std::string text;
+    };
+    std::string body, rowDefinition, cellParagraph;
+    std::vector<Cell> rowCells;
     std::string fontTable = "{\\f0\\fnil Times New Roman;}";
     std::string styleTable = "{\\s0 Normal;}";
     std::map<std::string, int> fonts{{"Times New Roman", 0}};
     std::map<std::string, int> styles;
     std::set<std::string> styleNames;
     int cellBoundary = 0;
-    size_t mergedCells = 0;
     bool inRow = false;
+    bool reverseRow = false;
 
     std::string& Output();
     std::string FontProperties(const CMarker* marker);

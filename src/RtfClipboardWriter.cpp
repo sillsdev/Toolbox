@@ -3,6 +3,7 @@
 #include "RtfClipboardWriter.h"
 #include "mkr.h"
 #include "tools.h"
+#include <algorithm>
 
 namespace {
 std::string RtfText(const std::string& text, bool name = false)
@@ -45,7 +46,7 @@ bool RightToLeft(const CMarker* marker)
 
 std::string& CRtfClipboardWriter::Output()
 {
-    return inRow ? rowBody : body;
+    return inRow ? rowCells.back().text : body;
 }
 
 std::string CRtfClipboardWriter::FontProperties(const CMarker* marker)
@@ -62,7 +63,10 @@ std::string CRtfClipboardWriter::FontProperties(const CMarker* marker)
     if (inserted.second)
         fontTable += "{\\f" + id + "\\fnil\\fcharset" + std::to_string(lf.lfCharSet) +
             " " + RtfText(face, true) + ";}";
-    std::string properties = "\\f" + id + "\\af" + id;
+    // Associated font properties must follow the script selector. In
+    // particular Writer imports an unqualified \\af into the Western slot.
+    std::string complex = "\\rtlch\\fcs1\\af" + id;
+    std::string western = "\\ltrch\\fcs0\\f" + id;
     if (lf.lfHeight < 0)
     {
         HDC dc = GetDC(nullptr);
@@ -70,13 +74,24 @@ std::string CRtfClipboardWriter::FontProperties(const CMarker* marker)
         {
             const auto size = std::to_string(MulDiv(-lf.lfHeight, 144, GetDeviceCaps(dc, LOGPIXELSY)));
             ReleaseDC(nullptr, dc);
-            properties += "\\fs" + size + "\\afs" + size;
+            complex += "\\afs" + size;
+            western += "\\fs" + size;
         }
     }
-    if (lf.lfWeight >= FW_BOLD) properties += "\\b\\ab";
-    if (lf.lfItalic) properties += "\\i\\ai";
-    if (lf.lfUnderline) properties += "\\ul";
-    return properties;
+    if (lf.lfWeight >= FW_BOLD)
+    {
+        complex += "\\ab";
+        western += "\\b";
+    }
+    if (lf.lfItalic)
+    {
+        complex += "\\ai";
+        western += "\\i";
+    }
+    if (lf.lfUnderline) western += "\\ul";
+    // Toolbox has one configured font per marker. Match DOCX by assigning
+    // that font to Western, complex-script and East Asian text.
+    return complex + western + "\\dbch\\af" + id + "\\hich\\af" + id + "\\loch\\f" + id;
 }
 
 int CRtfClipboardWriter::Style(const CMarker* marker, bool paragraph, const char* generated)
@@ -129,7 +144,7 @@ void CRtfClipboardWriter::Run(const CFormattedField& field, const CDisplayRun& r
         output += "\\cs" + std::to_string(Style(run.style, false));
         output += FontProperties(run.style);
     }
-    if (field.italic) output += "\\i\\ai";
+    if (field.italic) output += "\\rtlch\\fcs1\\ai\\ltrch\\fcs0\\i";
     output += RightToLeft(run.style) ? "\\rtlch " : "\\ltrch ";
     Text(run.text);
     output += '}';
@@ -148,42 +163,56 @@ void CRtfClipboardWriter::SeparateTables()
 void CRtfClipboardWriter::StartRow(bool rightToLeft, int indent, int width)
 {
     inRow = true;
+    reverseRow = rightToLeft;
     cellBoundary = indent;
-    rowBody.clear();
+    rowCells.clear();
     rowDefinition = "\\trowd\\trgaph0\\trql\\trautofit0\\trleft" + std::to_string(indent) +
         "\\trftsWidth3\\trwWidth" + std::to_string(width) +
         "\\trpaddl0\\trpaddfl3\\trpaddr0\\trpaddfr3";
-    rowDefinition += rightToLeft ? "\\rtlrow\\taprtl" : "\\ltrrow";
+    // Keep the table itself left-to-right in Word and Writer. Only its
+    // cells and paragraphs need to reflect the direction of the source.
+    rowDefinition += "\\ltrrow";
 }
 
 void CRtfClipboardWriter::StartCell(const CMarker* marker, const std::vector<int>& columns, size_t first,
     size_t span, int gap, bool rightToLeft, int extraLineTwips)
 {
     // Keep the underlying grid even when a whole-word tier spans morphemes.
-    mergedCells = span - 1;
+    auto& cell = rowCells.emplace_back();
     for (size_t j = 0; j < span; ++j)
-    {
-        if (span > 1) rowDefinition += j == 0 ? "\\clmgf" : "\\clmrg";
-        const int width = __max(1, columns[first + j] + (j + 1 == span ? gap : 0));
-        cellBoundary += width;
-        rowDefinition += "\\clvertalt\\clNoWrap\\clpadl0\\clpadfl3\\clpadr0\\clpadfr3\\clftsWidth3\\clwWidth" +
-            std::to_string(width) + "\\cellx" + std::to_string(cellBoundary);
-    }
-    const size_t start = rowBody.size();
+        cell.widths.push_back(__max(1, columns[first + j] + (j + 1 == span ? gap : 0)));
     StartParagraph(marker, rightToLeft, extraLineTwips);
-    cellParagraph = rowBody.substr(start);
+    cellParagraph = cell.text;
 }
 
 void CRtfClipboardWriter::EndCell()
 {
-    rowBody += "\\cell\n";
-    for (size_t j = 0; j < mergedCells; ++j)
-        rowBody += cellParagraph + "\\cell\n";
+    auto& cell = rowCells.back();
+    cell.text += "\\cell\n";
+    for (size_t j = 1; j < cell.widths.size(); ++j)
+        cell.text += cellParagraph + "\\cell\n";
 }
 
 void CRtfClipboardWriter::EndRow()
 {
-    body += rowDefinition + "\n" + rowBody + "\\row\n";
+    // Convert the logical traversal into physical display order. Reverse
+    // the grid within merged cells as well as the cells themselves.
+    if (reverseRow) std::reverse(rowCells.begin(), rowCells.end());
+    for (auto& cell : rowCells)
+    {
+        if (reverseRow) std::reverse(cell.widths.begin(), cell.widths.end());
+        for (size_t j = 0; j < cell.widths.size(); ++j)
+        {
+            if (cell.widths.size() > 1) rowDefinition += j == 0 ? "\\clmgf" : "\\clmrg";
+            const int width = cell.widths[j];
+            cellBoundary += width;
+            rowDefinition += "\\clvertalt\\clNoWrap\\clpadl0\\clpadfl3\\clpadr0\\clpadfr3\\clftsWidth3\\clwWidth" +
+                std::to_string(width) + "\\cellx" + std::to_string(cellBoundary);
+        }
+    }
+    body += rowDefinition + "\n";
+    for (const auto& cell : rowCells) body += cell.text;
+    body += "\\row\n";
     inRow = false;
 }
 

@@ -561,6 +561,8 @@ private:
     BOOL bCopy( CRecPos rpsBeg, CRecPos rpsEnd, Str8& sSel, // return record contents between rpsBeg and rpsEnd
                 BOOL bCopyFirstMkr, BOOL bMkrsOnly=FALSE ); 
     BOOL bEditCopy(); // copy selection to clipboard
+    BOOL bCopySelectionText(CRecPos& begin, CRecPos& end, Str8& text);
+    BOOL bPublishTextCopy(const Str8& text, BOOL bUnicode);
     void CopySelectionRange(CRecPos& begin, CRecPos& end);
     BOOL bEditPaste(); // insert contents of clipboard into record
     BOOL bEditUndoAll(); // undo all changes since last SetCur
@@ -772,8 +774,8 @@ protected:
     afx_msg void OnMouseMove(UINT nFlags, CPoint point);
     afx_msg BOOL OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message);
     afx_msg void OnFormattedCopySettings();
-    afx_msg void OnCopyFormatted();
-    afx_msg void OnUpdateCopyFormatted(CCmdUI* pCmdUI);
+    afx_msg void OnEditCopyTextOnly();
+    afx_msg void OnUpdateEditCopyTextOnly(CCmdUI* pCmdUI);
     afx_msg void OnEditCopy();
     afx_msg void OnUpdateEditCopy(CCmdUI* pCmdUI);
     afx_msg void OnEditCut();
