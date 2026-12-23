@@ -401,7 +401,17 @@ void CShwApp::OnFileOpen() // Set default folder
 
 void CShwApp::OpenFilePath( const Str8& sPath )
 {
-    if ( !CProject::s_bIsProjectFile( sPath ) )
+    const BOOL bIsProjectFile = CProject::s_bIsProjectFile( sPath );
+    if ( !bProjectOpen() )
+        {
+        if ( bIsProjectFile )
+            bOpenProject( sPath, TRUE, s_pszSettingsVersion );
+        else
+            AfxMessageBox( _("This is not a valid project file.") );
+        return;
+        }
+
+    if ( !bIsProjectFile )
         {
         CWinApp::OpenDocumentFile( swUTF16( sPath ) );
         return;
@@ -1231,6 +1241,7 @@ BOOL CShwApp::bOpenProject( const char* pszProjectPath, BOOL bOpening,
 				}
 			UnWriteProtect( pszProjectPath ); // Clear write protect of project
 #ifndef _DEBUG // 1.4yte Don't wait on reopen project that was killed in the debugger
+			m_bOpeningProject = FALSE;
 			return FALSE; // Return false to tell Toolbox to exit this time, next time it will run
 #endif // 1.4yte 
 			}
@@ -1242,6 +1253,7 @@ BOOL CShwApp::bOpenProject( const char* pszProjectPath, BOOL bOpening,
 			UnWriteProtect( pszProjectPath ); // 1.2ag Turn off write protect of project to say no longer in use // 1.4qzhg
         Shw_pbarStatus()->SetRecordInfo("","",NULL,NULL); //09-22-1997 Update the language pointer in the statusbarclass
         Shw_pbarStatus()->SetPriKeyInfo("","",NULL,NULL);
+        m_bOpeningProject = FALSE;
         return FALSE;
         }
 	ASSERT( m_pProject );

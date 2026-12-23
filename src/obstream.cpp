@@ -37,6 +37,40 @@ BOOL Object_istream::bReadProjectPath(const char* marker, Str8& path)
 static const char s_pszWhiteSpace[] = " \n\t";  // space, newline, tab
 static const char s_pszOtherWhiteSpace[] = "\n\t";  // besides space
 
+// A snapped main window retains its pre-snap rectangle in WINDOWPLACEMENT.
+// Save its current bounds so the next session opens in the same area.
+static void RememberSnappedWindow(const CWnd* pwnd, WINDOWPLACEMENT& wpl)
+{
+    if (pwnd != AfxGetMainWnd() || wpl.showCmd != SW_SHOWNORMAL)
+        return;
+
+    // IsWindowArranged is available starting with Windows 10 version 1903.
+    // Resolve it dynamically for older Windows versions and Wine.
+    using IsWindowArrangedFn = BOOL (WINAPI*)(HWND);
+    const auto isWindowArranged = reinterpret_cast<IsWindowArrangedFn>(
+        ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "IsWindowArranged"));
+    const HWND hwnd = pwnd->GetSafeHwnd();
+    if (!isWindowArranged || !isWindowArranged(hwnd))
+        return;
+
+    RECT rect;
+    if (!::GetWindowRect(hwnd, &rect))
+        return;
+
+    // GetWindowRect returns screen coordinates. WINDOWPLACEMENT expects
+    // workspace coordinates for ordinary top-level windows.
+    if (!(pwnd->GetExStyle() & WS_EX_TOOLWINDOW))
+        {
+        MONITORINFO monitor = {};
+        monitor.cbSize = sizeof(monitor);
+        if (!::GetMonitorInfo(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
+            return;
+        ::OffsetRect(&rect, monitor.rcMonitor.left - monitor.rcWork.left,
+            monitor.rcMonitor.top - monitor.rcWork.top);
+        }
+    wpl.rcNormalPosition = rect;
+}
+
 // **************************************************************************
  // 1.6.4aa All ofstream seems to compile
 
@@ -264,6 +298,7 @@ void Object_ofstream::WriteWindowPlacement(const char* pszMarker, const CWnd* pw
     wpl.length = sizeof(wpl);  // Windows API expects this to be initialized
     if ( !pwnd->GetWindowPlacement(&wpl) )
         return;
+    RememberSnappedWindow(pwnd, wpl);
 
     sOut+= '\\'; 
 	sOut+= pszMarker; 
@@ -1038,6 +1073,7 @@ void Object_ostream::WriteWindowPlacement(const char* pszMarker, const CWnd* pwn
     wpl.length = sizeof(wpl);  // Windows API expects this to be initialized
     if ( !pwnd->GetWindowPlacement(&wpl) )
         return;
+    RememberSnappedWindow(pwnd, wpl);
 
     m_ios << '\\' << pszMarker << ' ';
 

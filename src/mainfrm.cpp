@@ -314,7 +314,7 @@ void CMainFrame::OnDropFiles(HDROP hDrop)
 {
     std::unique_ptr<std::remove_pointer_t<HDROP>, decltype(&::DragFinish)> drop(hDrop, ::DragFinish);
     CShwApp* pApp = Shw_papp();
-    if ( !pApp->bProjectOpen() || pApp->bOpeningProject() || pApp->bClosing() )
+    if ( pApp->bOpeningProject() || pApp->bClosing() )
         return;
 
     std::vector<CString> paths;
@@ -335,12 +335,15 @@ void CMainFrame::OnDropFiles(HDROP hDrop)
 
     for ( const CString& path : paths )
         {
-        if ( !pApp->bProjectOpen() )
+        if ( pApp->bOpeningProject() || pApp->bClosing() )
             break;
         const DWORD attributes = ::GetFileAttributesW(path);
         if ( attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) )
             continue;
+        const BOOL bHadProject = pApp->bProjectOpen();
         pApp->OpenFilePath(sUTF8(path));
+        if ( bHadProject && !pApp->bProjectOpen() )
+            break;
         }
 }
 
